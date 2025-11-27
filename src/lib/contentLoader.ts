@@ -4,6 +4,15 @@ import week09Lessons from "@data/lessons/week09.json";
 import week10Lessons from "@data/lessons/week10.json";
 import week11Lessons from "@data/lessons/week11.json";
 import week12Lessons from "@data/lessons/week12.json";
+import week13Lessons from "@data/lessons/week13.json";
+import week14Lessons from "@data/lessons/week14.json";
+import week15Lessons from "@data/lessons/week15.json";
+import week16Lessons from "@data/lessons/week16.json";
+import week17Lessons from "@data/lessons/week17.json";
+import week18Lessons from "@data/lessons/week18.json";
+import week19Lessons from "@data/lessons/week19.json";
+import week20Lessons from "@data/lessons/week20.json";
+import week21Lessons from "@data/lessons/week21.json";
 import supportSource from "@data/support.json";
 
 export type LessonPlan = {
@@ -114,7 +123,16 @@ const rawLessonSources: LessonSources = {
   week09: week09Lessons,
   week10: week10Lessons,
   week11: week11Lessons,
-  week12: week12Lessons
+  week12: week12Lessons,
+  week13: week13Lessons,
+  week14: week14Lessons,
+  week15: week15Lessons,
+  week16: week16Lessons,
+  week17: week17Lessons,
+  week18: week18Lessons,
+  week19: week19Lessons,
+  week20: week20Lessons,
+  week21: week21Lessons
 };
 
 let store: ContentStore = createEmptyStore();
@@ -462,6 +480,11 @@ const buildStore = (): { store: ContentStore; errors: string[] } => {
   nextStore.weeks = weekEntries;
 
   weekEntries.forEach((week) => {
+    // Skip weeks with empty lessonIds arrays (placeholders without content yet)
+    if (week.lessonIds.length === 0) {
+      return;
+    }
+
     const lessonSource = rawLessonSources[week.id];
     if (!lessonSource) {
       errors.push(`No lessons file found for ${week.id}.`);

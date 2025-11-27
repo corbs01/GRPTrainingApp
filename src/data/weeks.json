@@ -34,6 +34,286 @@
       "title": "Leash & Calm Greetings",
       "focus": "Introduce walking gear and polite social manners.",
       "lessonIds": ["harness_intro", "leash_indoors_1", "calm_greetings_1"]
+    },
+    {
+      "id": "week13",
+      "number": 13,
+      "title": "Stay Foundations & Focus",
+      "focus": "Introduce the concept of staying put and building focus around mild distractions.",
+      "lessonIds": ["stay_foundations", "recall_2", "handling_grooming_2"]
+    },
+    {
+      "id": "week14",
+      "number": 14,
+      "title": "Stay Progression & Calm on Mat",
+      "focus": "Add duration and tiny distance to Stay; introduce the settle-on-mat behavior.",
+      "lessonIds": ["stay_duration", "settle_mat_intro", "recall_games"]
+    },
+    {
+      "id": "week15",
+      "number": 15,
+      "title": "Loose-Leash Basics & Leave-It 2",
+      "focus": "Start leash manners indoors and add difficulty to Leave-It.",
+      "lessonIds": ["loose_leash_1", "leave_it_2", "settle_mat_build"]
+    },
+    {
+      "id": "week16",
+      "number": 16,
+      "title": "Public Manners Foundations",
+      "focus": "Transition skills toward the outdoors: polite doorways and early leash work outside.",
+      "lessonIds": ["doorway_manners", "loose_leash_2_prep", "leave_it_food"]
+    },
+    {
+      "id": "week17",
+      "number": 17,
+      "title": "Vet Prep & Cat Supervision (Optional)",
+      "focus": "Build cooperative care skills and begin calm, gated cat sessions if applicable.",
+      "lessonIds": ["vet_prep", "cat_supervised_1", "handling_muzzle_touch"]
+    },
+    {
+      "id": "week18",
+      "number": 18,
+      "title": "Distraction Work 1 & Alone Time 2",
+      "focus": "Introduce mild distractions and extend comfortable separations.",
+      "lessonIds": ["distraction_work_1", "alone_time_2", "greetings_2"]
+    },
+    {
+      "id": "week19",
+      "number": 19,
+      "title": "Loose-Leash Outdoors & Focus Around Dogs",
+      "focus": "Practice calm walking outside and attentive behavior near other dogs.",
+      "lessonIds": ["loose_leash_outdoors", "focus_near_dogs", "settle_public"]
+    },
+    {
+      "id": "week20",
+      "number": 20,
+      "title": "Distraction Proofing & Household Harmony",
+      "focus": "Raise criteria for attention, door manners, and independence.",
+      "lessonIds": ["distraction_work_2", "doorway_manners_advanced", "independence_home"]
+    },
+    {
+      "id": "week21",
+      "number": 21,
+      "title": "Outdoor Leash 2 & Focus Games",
+      "focus": "Polish outdoor leash skills and keep engagement lively in real-world spaces.",
+      "lessonIds": ["park_loose_leash_layers", "focus_ping_pong", "focus_then_move_game"]
+    },
+    {
+      "id": "week22",
+      "number": 22,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week23",
+      "number": 23,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week24",
+      "number": 24,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week25",
+      "number": 25,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week26",
+      "number": 26,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week27",
+      "number": 27,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week28",
+      "number": 28,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week29",
+      "number": 29,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week30",
+      "number": 30,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week31",
+      "number": 31,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week32",
+      "number": 32,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week33",
+      "number": 33,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week34",
+      "number": 34,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week35",
+      "number": 35,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week36",
+      "number": 36,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week37",
+      "number": 37,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week38",
+      "number": 38,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week39",
+      "number": 39,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week40",
+      "number": 40,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week41",
+      "number": 41,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week42",
+      "number": 42,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week43",
+      "number": 43,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week44",
+      "number": 44,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week45",
+      "number": 45,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week46",
+      "number": 46,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week47",
+      "number": 47,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week48",
+      "number": 48,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week49",
+      "number": 49,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week50",
+      "number": 50,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week51",
+      "number": 51,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
+    },
+    {
+      "id": "week52",
+      "number": 52,
+      "title": "Training roadmap coming soon",
+      "focus": "Training roadmap coming soon.",
+      "lessonIds": []
     }
   ]
 }

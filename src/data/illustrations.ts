@@ -13,7 +13,8 @@ const weekIllustrations: Record<string, IllustrationKey> = {
   week17: "vet",
   week18: "distraction",
   week19: "focus",
-  week20: "independence"
+  week20: "independence",
+  week21: "focus"
 };
 
 const lessonIllustrations: Record<string, IllustrationKey> = {
@@ -58,7 +59,10 @@ const lessonIllustrations: Record<string, IllustrationKey> = {
   settle_public: "settle",
   distraction_work_2: "distraction",
   doorway_manners_advanced: "doorway",
-  independence_home: "independence"
+  independence_home: "independence",
+  park_loose_leash_layers: "looseLeash",
+  focus_ping_pong: "focus",
+  focus_then_move_game: "focus"
 };
 
 export const getWeekIllustrationKey = (weekId: string): IllustrationKey =>
