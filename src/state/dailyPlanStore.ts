@@ -1,12 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-import {
-  getDefaultWeek,
-  getLessonSummariesFromIds,
-  getWeekByNumber,
-  WeekSummary
-} from "@data/index";
+import { getDefaultWeek, getWeekByNumber, WeekSummary } from "@data/index";
 import { mmkvStorage } from "@lib/index";
 import { LessonEngagement, selectDailyLessons } from "./dailyPlanSelector";
 
@@ -19,10 +14,6 @@ export type DailyPlan = {
   lessonIds: string[];
   practicedLessonIds: string[];
   generatedAt: number;
-};
-
-export type DailyPlanView = DailyPlan & {
-  lessons: ReturnType<typeof getLessonSummariesFromIds>;
 };
 
 type DailyPlanState = {
@@ -204,7 +195,7 @@ export const useDailyPlanStore = create<DailyPlanState>()(
 export const getDailyPlanKey = dailyPlanKey;
 
 export const generateDailyPlan =
-  (weekNumber: number | null | undefined) => (state: DailyPlanState): DailyPlanView | undefined => {
+  (weekNumber: number | null | undefined) => (state: DailyPlanState): DailyPlan | undefined => {
     const week = getOrDefaultWeek(weekNumber);
     if (!week) {
       return undefined;
@@ -221,9 +212,5 @@ export const generateDailyPlan =
       return undefined;
     }
 
-    const lessons = getLessonSummariesFromIds(week.id, plan.lessonIds);
-    return {
-      ...plan,
-      lessons
-    };
+    return plan;
   };

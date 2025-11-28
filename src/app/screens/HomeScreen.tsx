@@ -24,6 +24,7 @@ import { RootTabParamList } from "@app/navigation/types";
 import {
   getDefaultWeek,
   getLessonDetailById,
+  getLessonSummariesFromIds,
   getWeekById,
   getWeekByNumber,
   LessonSummary,
@@ -73,7 +74,12 @@ export const HomeScreen: React.FC = () => {
     lessonId: selectedLessonId
   });
 
-  const rawPlanLessons = plan?.lessons ?? [];
+  const rawPlanLessons = React.useMemo(() => {
+    if (!plan?.weekId || !plan.lessonIds?.length) {
+      return [];
+    }
+    return getLessonSummariesFromIds(plan.weekId, plan.lessonIds);
+  }, [plan]);
   const planLessons = React.useMemo(() => {
     if (!rawPlanLessons.length || orderedLessonIds.length === 0) {
       return rawPlanLessons;

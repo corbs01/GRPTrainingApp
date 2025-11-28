@@ -14,7 +14,8 @@ export default defineConfig({
       "@lib": path.resolve(__dirname, "src/lib"),
       "@theme": path.resolve(__dirname, "src/theme"),
       "@data": path.resolve(__dirname, "src/data"),
-      "@assets": path.resolve(__dirname, "assets")
+      "@assets": path.resolve(__dirname, "assets"),
+      "react-native": path.resolve(__dirname, "tests/mocks/react-native.ts")
     }
   }
 });

@@ -1,5 +1,6 @@
 import React from "react";
 import { View, ActivityIndicator, StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   useFonts,
@@ -34,25 +35,30 @@ const App: React.FC = () => {
 
   if (!fontsLoaded) {
     return (
-      <View style={[styles.loader, { backgroundColor: lightTheme.colors.background }]}>
+      <GestureHandlerRootView style={[styles.loader, { backgroundColor: lightTheme.colors.background }]}>
         <ActivityIndicator size="large" color={lightTheme.colors.accent} />
-      </View>
+      </GestureHandlerRootView>
     );
   }
 
   return (
-    <ThemeProvider>
-      <SafeAreaProvider>
-        <View style={{ flex: 1 }}>
-          <ContentValidationBanner />
-          <AppNavigator />
-        </View>
-      </SafeAreaProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={styles.container}>
+      <ThemeProvider>
+        <SafeAreaProvider>
+          <View style={styles.container}>
+            <ContentValidationBanner />
+            <AppNavigator />
+          </View>
+        </SafeAreaProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 };
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1
+  },
   loader: {
     flex: 1,
     justifyContent: "center",
