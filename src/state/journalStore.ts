@@ -17,6 +17,10 @@ type JournalState = {
   entries: JournalEntry[];
   lessonNotes: Record<string, string>;
   addEntry: (payload: Omit<JournalEntry, "id" | "createdAt">) => void;
+  updateEntry: (
+    entryId: string,
+    updates: Partial<Omit<JournalEntry, "id" | "createdAt">>
+  ) => void;
   removeEntry: (entryId: string) => void;
   stripMediaByUri: (uri: string) => void;
   setLessonNote: (lessonId: string, text: string) => void;
@@ -46,6 +50,21 @@ export const useJournalStore = create<JournalState>()(
             },
             ...state.entries
           ]
+        })),
+      updateEntry: (entryId, updates) =>
+        set((state) => ({
+          entries: state.entries.map((entry) => {
+            if (entry.id !== entryId) {
+              return entry;
+            }
+            const nextText =
+              updates.text !== undefined ? updates.text.trim() : entry.text;
+            return {
+              ...entry,
+              ...updates,
+              text: nextText
+            };
+          })
         })),
       removeEntry: (entryId) =>
         set((state) => ({

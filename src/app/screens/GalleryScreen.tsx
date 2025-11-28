@@ -29,6 +29,7 @@ export const GalleryScreen: React.FC = () => {
   const [selectedWeek, setSelectedWeek] = useState<string | "all">("all");
   const [selectedLesson, setSelectedLesson] = useState<string | "all">("all");
   const [activeEntry, setActiveEntry] = useState<JournalEntry | null>(null);
+  const [activeAspectRatio, setActiveAspectRatio] = useState(1);
 
   const entries = useJournalStore((state) => state.entries);
   const stripMediaByUri = useJournalStore((state) => state.stripMediaByUri);
@@ -280,6 +281,34 @@ export const GalleryScreen: React.FC = () => {
     </View>
   );
 
+  useEffect(() => {
+    if (!activeEntry?.photoUri) {
+      setActiveAspectRatio(1);
+      return;
+    }
+    Image.getSize(
+      activeEntry.photoUri,
+      (width, height) => {
+        if (width > 0 && height > 0) {
+          setActiveAspectRatio(width / height);
+        }
+      },
+      () => {
+        setActiveAspectRatio(1);
+      }
+    );
+  }, [activeEntry?.photoUri]);
+
+  const activeTimestamp = activeEntry
+    ? new Date(activeEntry.createdAt).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+      })
+    : "";
+
   return (
     <ScreenContainer>
       <FlatList
@@ -335,16 +364,33 @@ export const GalleryScreen: React.FC = () => {
               </Pressable>
             </View>
             {activeEntry && (
-              <>
+              <ScrollView
+                style={styles.lightboxScroll}
+                contentContainerStyle={{ paddingBottom: 12 }}
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+              >
                 <Image
                   source={{ uri: activeEntry.photoUri }}
-                  style={[styles.lightboxImage, { borderColor: theme.colors.border }]}
+                  style={[
+                    styles.lightboxImage,
+                    {
+                      borderColor: theme.colors.border,
+                      aspectRatio: activeAspectRatio
+                    }
+                  ]}
+                  resizeMode="contain"
                 />
-                <ScrollView style={styles.lightboxScroll} showsVerticalScrollIndicator={false}>
+                {activeTimestamp ? (
+                  <Text style={[styles.lightboxTimestamp, { color: theme.colors.textSecondary }]}>
+                    Captured {activeTimestamp}
+                  </Text>
+                ) : null}
+                {activeEntry.text ? (
                   <Text style={[styles.lightboxText, { color: theme.colors.textPrimary }]}>
                     {activeEntry.text}
                   </Text>
-                </ScrollView>
+                ) : null}
                 <Pressable
                   onPress={handleDeleteActivePhoto}
                   style={[styles.deleteButton, { borderColor: theme.colors.warning }]}
@@ -352,7 +398,7 @@ export const GalleryScreen: React.FC = () => {
                   <Feather name="trash-2" size={16} color={theme.colors.warning} style={{ marginRight: 6 }} />
                   <Text style={[styles.deleteText, { color: theme.colors.warning }]}>Remove photo</Text>
                 </Pressable>
-              </>
+              </ScrollView>
             )}
             <Button label="Close" variant="outline" onPress={() => setActiveEntry(null)} />
           </View>
@@ -428,7 +474,7 @@ const styles = StyleSheet.create({
   lightboxCard: {
     borderRadius: 20,
     padding: 18,
-    maxHeight: "85%"
+    maxHeight: "90%"
   },
   lightboxHeader: {
     flexDirection: "row",
@@ -446,17 +492,22 @@ const styles = StyleSheet.create({
   },
   lightboxImage: {
     width: "100%",
-    aspectRatio: 1,
     borderRadius: 16,
     borderWidth: 1,
     marginBottom: 12
   },
   lightboxScroll: {
+    flexGrow: 1,
     marginBottom: 12
   },
   lightboxText: {
     fontSize: 15,
     lineHeight: 22
+  },
+  lightboxTimestamp: {
+    fontSize: 13,
+    marginBottom: 8,
+    marginTop: 4
   },
   deleteButton: {
     borderWidth: 1,

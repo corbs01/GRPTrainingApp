@@ -5,7 +5,7 @@ const JOURNAL_DIR = `${FileSystem.documentDirectory ?? ""}journal`;
 
 const ensureJournalDir = async () => {
   if (!FileSystem.documentDirectory) {
-    throw new Error("FileSystem document directory is unavailable");
+    return undefined;
   }
   const dirInfo = await FileSystem.getInfoAsync(JOURNAL_DIR);
   if (!dirInfo.exists) {
@@ -26,6 +26,9 @@ const deriveExtension = (uri: string) => {
 
 const persistFile = async (sourceUri: string, prefix: string) => {
   const dir = await ensureJournalDir();
+  if (!dir) {
+    return sourceUri;
+  }
   const extension = deriveExtension(sourceUri);
   const destination = `${dir}/${prefix}-${Date.now().toString(36)}-${randomSuffix()}.${extension}`;
   await FileSystem.copyAsync({ from: sourceUri, to: destination });
@@ -47,6 +50,10 @@ export const deleteJournalMedia = async (uri?: string) => {
 };
 
 const createThumbnailFile = async (sourceUri: string) => {
+  const dir = await ensureJournalDir();
+  if (!dir) {
+    return sourceUri;
+  }
   const manipulated = await ImageManipulator.manipulateAsync(
     sourceUri,
     [{ resize: { width: 512 } }],
@@ -56,7 +63,6 @@ const createThumbnailFile = async (sourceUri: string) => {
       base64: false
     }
   );
-  const dir = await ensureJournalDir();
   const destination = `${dir}/thumb-${Date.now().toString(36)}-${randomSuffix()}.jpg`;
   await FileSystem.moveAsync({ from: manipulated.uri, to: destination });
   return destination;
@@ -69,4 +75,3 @@ export const processJournalPhoto = async (sourceUri: string) => {
   ]);
   return { photoUri, thumbnailUri };
 };
-

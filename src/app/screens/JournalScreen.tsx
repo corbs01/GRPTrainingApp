@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   ActivityIndicator,
+  Animated,
   Image,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,7 +14,10 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  View
+  View,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  useWindowDimensions
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Feather } from "@expo/vector-icons";
@@ -22,6 +27,7 @@ import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import { ScreenContainer } from "@components/ScreenContainer";
 import { Button } from "@components/Button";
 import { useTheme } from "@theme/index";
+import type { AppTheme } from "@theme/theme";
 import {
   getAllWeeks,
   getWeekLessonSummaries,
@@ -37,6 +43,7 @@ type JournalRoute = RouteProp<RootTabParamList, "Journal">;
 type PhotoAsset = {
   photoUri: string;
   thumbnailUri: string;
+  isNew?: boolean;
 };
 
 export const JournalScreen: React.FC = () => {
@@ -50,13 +57,40 @@ export const JournalScreen: React.FC = () => {
   const [selectedWeekId, setSelectedWeekId] = useState<string>();
   const [selectedLessonId, setSelectedLessonId] = useState<string>();
   const [photoAsset, setPhotoAsset] = useState<PhotoAsset>();
+  const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [isSavingEntry, setIsSavingEntry] = useState(false);
   const [filterWeekId, setFilterWeekId] = useState<string | "all">("all");
   const [filterLessonId, setFilterLessonId] = useState<string | "all">("all");
+  const [lightboxVisible, setLightboxVisible] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [entryPendingDelete, setEntryPendingDelete] = useState<JournalEntry | null>(null);
+  const [isDeletingEntry, setIsDeletingEntry] = useState(false);
+  const lightboxListRef = useRef<FlatList<JournalEntry>>(null);
+  const window = useWindowDimensions();
+  const gridColumns = window.width >= 820 ? 3 : 2;
+  const gridGap = theme.spacing(0.75);
+  const containerPadding = theme.spacing(2.5);
+  const cardWidth = useMemo(() => {
+    const availableWidth =
+      window.width - containerPadding * 2 - gridGap * (gridColumns - 1);
+    return Math.max(160, availableWidth / gridColumns);
+  }, [containerPadding, gridColumns, gridGap, window.width]);
+  const buildGridRows = useCallback(
+    (entries: JournalEntry[]) => {
+      const rows: JournalEntry[][] = [];
+      for (let i = 0; i < entries.length; i += gridColumns) {
+        rows.push(entries.slice(i, i + gridColumns));
+      }
+      return rows;
+    },
+    [gridColumns]
+  );
 
   const entries = useJournalStore((state) => state.entries);
   const addEntry = useJournalStore((state) => state.addEntry);
+  const updateEntry = useJournalStore((state) => state.updateEntry);
+  const removeEntry = useJournalStore((state) => state.removeEntry);
 
   const weeks = useMemo<WeekSummary[]>(() => getAllWeeks(), []);
   const weekMap = useMemo(
@@ -176,6 +210,23 @@ export const JournalScreen: React.FC = () => {
       .sort((a, b) => (b.week?.number ?? 0) - (a.week?.number ?? 0));
   }, [entries, filterLessonId, filterWeekId, lessonsLookup, searchQuery, weekMap]);
 
+  const gridSections = useMemo(
+    () =>
+      sections.map((section) => ({
+        ...section,
+        data: buildGridRows(section.data)
+      })),
+    [buildGridRows, sections]
+  );
+  const flattenedEntries = useMemo(
+    () => sections.flatMap((section) => section.data),
+    [sections]
+  );
+  const photoEntries = useMemo(
+    () => flattenedEntries.filter((entry) => Boolean(entry.photoUri)),
+    [flattenedEntries]
+  );
+
   const lessonsForSelectedWeek = useMemo(() => {
     if (!selectedWeekId) {
       return [];
@@ -187,23 +238,28 @@ export const JournalScreen: React.FC = () => {
   }, [lessonsLookup, selectedWeekId]);
   const resetComposer = useCallback(
     async (options?: { retainMedia?: boolean }) => {
-      if (!options?.retainMedia && photoAsset) {
+      if (!options?.retainMedia && photoAsset?.isNew) {
         await deleteJournalMedia(photoAsset.photoUri);
-        await deleteJournalMedia(photoAsset.thumbnailUri);
+        if (photoAsset.thumbnailUri) {
+          await deleteJournalMedia(photoAsset.thumbnailUri);
+        }
       }
       setEntryText("");
       setSelectedWeekId(undefined);
       setSelectedLessonId(undefined);
       setPhotoAsset(undefined);
+      setEditingEntry(null);
     },
     [photoAsset]
   );
 
   const openModal = useCallback(
     (payload?: { weekId?: string; lessonId?: string; prefillText?: string }) => {
+      setEditingEntry(null);
       setSelectedWeekId(payload?.weekId ?? defaultWeekId);
       setSelectedLessonId(payload?.lessonId);
       setEntryText(payload?.prefillText ?? "");
+      setPhotoAsset(undefined);
       setModalVisible(true);
     },
     [defaultWeekId]
@@ -221,12 +277,14 @@ export const JournalScreen: React.FC = () => {
       }
       try {
         setIsProcessingPhoto(true);
-        if (photoAsset) {
+        if (photoAsset?.isNew) {
           await deleteJournalMedia(photoAsset.photoUri);
-          await deleteJournalMedia(photoAsset.thumbnailUri);
+          if (photoAsset.thumbnailUri) {
+            await deleteJournalMedia(photoAsset.thumbnailUri);
+          }
         }
         const processed = await processJournalPhoto(result.assets[0].uri);
-        setPhotoAsset(processed);
+        setPhotoAsset({ ...processed, isNew: true });
       } catch (error) {
         Alert.alert(
           "Could not attach photo",
@@ -280,14 +338,21 @@ export const JournalScreen: React.FC = () => {
     if (!photoAsset) {
       return;
     }
-    setIsProcessingPhoto(true);
-    await deleteJournalMedia(photoAsset.photoUri);
-    await deleteJournalMedia(photoAsset.thumbnailUri);
+    if (photoAsset.isNew) {
+      setIsProcessingPhoto(true);
+      await deleteJournalMedia(photoAsset.photoUri);
+      if (photoAsset.thumbnailUri) {
+        await deleteJournalMedia(photoAsset.thumbnailUri);
+      }
+      setIsProcessingPhoto(false);
+    }
     setPhotoAsset(undefined);
-    setIsProcessingPhoto(false);
   }, [photoAsset]);
 
   const handleSaveEntry = useCallback(async () => {
+    if (isSavingEntry) {
+      return;
+    }
     const trimmed = entryText.trim();
 
     if (!selectedWeekId) {
@@ -302,19 +367,160 @@ export const JournalScreen: React.FC = () => {
 
     try {
       setIsSavingEntry(true);
-      addEntry({
-        weekId: selectedWeekId,
-        lessonId: selectedLessonId,
-        text: trimmed,
-        photoUri: photoAsset?.photoUri,
-        thumbnailUri: photoAsset?.thumbnailUri
-      });
+      if (editingEntry) {
+        updateEntry(editingEntry.id, {
+          weekId: selectedWeekId,
+          lessonId: selectedLessonId,
+          text: trimmed,
+          photoUri: photoAsset?.photoUri,
+          thumbnailUri: photoAsset?.thumbnailUri
+        });
+        if (
+          editingEntry.photoUri &&
+          editingEntry.photoUri !== photoAsset?.photoUri
+        ) {
+          await deleteJournalMedia(editingEntry.photoUri);
+        }
+        if (
+          editingEntry.thumbnailUri &&
+          editingEntry.thumbnailUri !== photoAsset?.thumbnailUri
+        ) {
+          await deleteJournalMedia(editingEntry.thumbnailUri);
+        }
+      } else {
+        addEntry({
+          weekId: selectedWeekId,
+          lessonId: selectedLessonId,
+          text: trimmed,
+          photoUri: photoAsset?.photoUri,
+          thumbnailUri: photoAsset?.thumbnailUri
+        });
+      }
       setModalVisible(false);
       await resetComposer({ retainMedia: true });
     } finally {
       setIsSavingEntry(false);
     }
-  }, [addEntry, entryText, photoAsset, resetComposer, selectedLessonId, selectedWeekId]);
+  }, [addEntry, editingEntry, entryText, isSavingEntry, photoAsset, resetComposer, selectedLessonId, selectedWeekId, updateEntry]);
+
+  const handleEditEntry = useCallback((entry: JournalEntry) => {
+    setEditingEntry(entry);
+    setSelectedWeekId(entry.weekId);
+    setSelectedLessonId(entry.lessonId);
+    setEntryText(entry.text);
+    if (entry.photoUri) {
+      setPhotoAsset({
+        photoUri: entry.photoUri,
+        thumbnailUri: entry.thumbnailUri ?? entry.photoUri,
+        isNew: false
+      });
+    } else {
+      setPhotoAsset(undefined);
+    }
+    setModalVisible(true);
+  }, []);
+
+  const performEntryDeletion = useCallback(
+    async (entry: JournalEntry) => {
+      removeEntry(entry.id);
+      await deleteJournalMedia(entry.photoUri);
+      if (entry.thumbnailUri && entry.thumbnailUri !== entry.photoUri) {
+        await deleteJournalMedia(entry.thumbnailUri);
+      }
+      if (editingEntry?.id === entry.id) {
+        setModalVisible(false);
+        await resetComposer({ retainMedia: true });
+      }
+    },
+    [editingEntry, removeEntry, resetComposer, setModalVisible]
+  );
+
+  const handleDeleteEntryRequest = useCallback((entry: JournalEntry) => {
+    setEntryPendingDelete(entry);
+  }, []);
+
+  const handleConfirmDeleteEntry = useCallback(async () => {
+    if (!entryPendingDelete || isDeletingEntry) {
+      return;
+    }
+    const target = entryPendingDelete;
+    setEntryPendingDelete(null);
+    try {
+      setIsDeletingEntry(true);
+      await performEntryDeletion(target);
+    } finally {
+      setIsDeletingEntry(false);
+    }
+  }, [entryPendingDelete, isDeletingEntry, performEntryDeletion]);
+
+  const handleCancelDeleteEntry = useCallback(() => {
+    if (isDeletingEntry) {
+      return;
+    }
+    setEntryPendingDelete(null);
+  }, [isDeletingEntry]);
+
+  const openLightboxAtEntry = useCallback(
+    (entryId: string) => {
+      const index = photoEntries.findIndex((entry) => entry.id === entryId);
+      if (index === -1) {
+        return;
+      }
+      setLightboxIndex(index);
+      setLightboxVisible(true);
+    },
+    [photoEntries]
+  );
+
+  const closeLightbox = useCallback(() => setLightboxVisible(false), []);
+
+  useEffect(() => {
+    if (!lightboxVisible) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      lightboxListRef.current?.scrollToIndex({
+        index: lightboxIndex,
+        animated: false
+      });
+    });
+  }, [lightboxIndex, lightboxListRef, lightboxVisible]);
+
+  const handleLightboxScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, layoutMeasurement } = event.nativeEvent;
+      if (!layoutMeasurement.width) {
+        return;
+      }
+      const rawIndex = Math.round(contentOffset.x / layoutMeasurement.width);
+      const maxIndex = Math.max(photoEntries.length - 1, 0);
+      const nextIndex = Math.min(Math.max(rawIndex, 0), maxIndex);
+      if (!Number.isNaN(nextIndex) && nextIndex !== lightboxIndex) {
+        setLightboxIndex(nextIndex);
+      }
+    },
+    [lightboxIndex, photoEntries.length]
+  );
+
+  const getLightboxItemLayout = useCallback(
+    (_: unknown, index: number) => ({
+      length: window.width,
+      offset: window.width * index,
+      index
+    }),
+    [window.width]
+  );
+
+  const handleLightboxEdit = useCallback(() => {
+    const target = photoEntries[lightboxIndex];
+    if (!target) {
+      return;
+    }
+    closeLightbox();
+    requestAnimationFrame(() => {
+      handleEditEntry(target);
+    });
+  }, [closeLightbox, handleEditEntry, lightboxIndex, photoEntries]);
 
   useFocusEffect(
     useCallback(() => {
@@ -339,9 +545,11 @@ export const JournalScreen: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (modalVisible && photoAsset) {
+      if (modalVisible && photoAsset?.isNew) {
         void deleteJournalMedia(photoAsset.photoUri);
-        void deleteJournalMedia(photoAsset.thumbnailUri);
+        if (photoAsset.thumbnailUri) {
+          void deleteJournalMedia(photoAsset.thumbnailUri);
+        }
       }
     };
   }, [modalVisible, photoAsset]);
@@ -370,87 +578,189 @@ export const JournalScreen: React.FC = () => {
     </View>
   );
 
-  const renderEntry = ({ item }: { item: JournalEntry }) => {
-    const week = weekMap.get(item.weekId);
-    const lessonTitle = item.lessonId
-      ? lessonsLookup.get(item.weekId)?.get(item.lessonId)?.title
-      : undefined;
-    const createdAt = new Date(item.createdAt);
-    const formattedDate = createdAt.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric"
-    });
+  const activeLightboxEntry = lightboxVisible
+    ? photoEntries[lightboxIndex]
+    : undefined;
+  const activeLightboxWeek = activeLightboxEntry
+    ? weekMap.get(activeLightboxEntry.weekId)
+    : undefined;
+  const activeLightboxDate = activeLightboxEntry
+    ? new Date(activeLightboxEntry.createdAt).toLocaleDateString(undefined, {
+        month: "long",
+        day: "numeric",
+        year: "numeric"
+      })
+    : undefined;
+
+  type PhotoCardProps = {
+    entry: JournalEntry;
+    week?: WeekSummary;
+    width: number;
+    gridGap: number;
+    theme: AppTheme;
+    onOpenLightbox: (entryId: string) => void;
+    onEdit: (entry: JournalEntry) => void;
+    onDelete: (entry: JournalEntry) => void;
+  };
+
+  const PhotoCard: React.FC<PhotoCardProps> = ({
+    entry,
+    week,
+    width,
+    gridGap,
+    theme,
+    onOpenLightbox,
+    onEdit,
+    onDelete
+  }) => {
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+    const hasPhoto = Boolean(entry.photoUri);
+    const imageUri = entry.thumbnailUri ?? entry.photoUri;
+
+    const handleLoad = useCallback(() => {
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true
+      }).start();
+    }, [fadeAnim]);
+
+    const handlePress = useCallback(() => {
+      if (hasPhoto && entry.photoUri) {
+        onOpenLightbox(entry.id);
+        return;
+      }
+      onEdit(entry);
+    }, [entry, hasPhoto, onEdit, onOpenLightbox]);
 
     return (
-      <View
+      <Pressable
+        onPress={handlePress}
+        onLongPress={() => onEdit(entry)}
         style={[
           styles.entryCard,
           {
+            width,
+            margin: gridGap / 2,
             backgroundColor: theme.colors.card,
-            borderColor: theme.colors.border
+            borderColor: theme.palette.softMist
           },
           theme.shadow.soft
         ]}
       >
-        <View style={styles.entryHeader}>
-          <Text
-            style={[
-              styles.entryWeek,
-              { color: theme.colors.textSecondary }
-            ]}
-          >
-            {week ? `Week ${week.number}` : "Unassigned"}
-          </Text>
-          <Text
-            style={[
-              styles.entryDate,
-              { color: theme.colors.textMuted }
-            ]}
-          >
-            {formattedDate}
-          </Text>
-        </View>
-        {lessonTitle && (
+        <View
+          style={[
+            styles.photoShell,
+            {
+              borderColor: `${theme.palette.softMist}55`,
+              backgroundColor: theme.palette.pastelBeige
+            }
+          ]}
+        >
+          {hasPhoto && imageUri ? (
+            <Animated.Image
+              source={{ uri: imageUri }}
+              style={[styles.photoImage, { opacity: fadeAnim }]}
+              resizeMode="cover"
+              onLoad={handleLoad}
+            />
+          ) : (
+            <View
+              style={[
+                styles.photoPlaceholder,
+                { backgroundColor: theme.palette.softMist }
+              ]}
+            >
+              <Feather name="image" size={20} color={theme.colors.textSecondary} />
+            </View>
+          )}
           <View
             style={[
-              styles.lessonTag,
+              styles.weekBadge,
               {
-                backgroundColor: theme.palette.softMist,
-                borderColor: theme.colors.border
+                backgroundColor: theme.colors.card,
+                borderColor: theme.palette.softMist
               }
             ]}
           >
-            <Feather
-              name="bookmark"
-              size={14}
-              color={theme.colors.accent}
-              style={styles.lessonIcon}
-            />
             <Text
               style={[
-                styles.lessonText,
+                styles.weekBadgeText,
                 { color: theme.colors.textPrimary }
               ]}
             >
-              {lessonTitle}
+              {week ? `Week ${week.number}` : "Week ?"}
             </Text>
           </View>
+          {entry.text ? (
+            <View
+              style={[
+                styles.noteBadge,
+                { backgroundColor: theme.colors.card }
+              ]}
+            >
+              <Feather name="edit-3" size={12} color={theme.colors.textSecondary} />
+            </View>
+          ) : null}
+          <Pressable
+            onPress={(event) => {
+              event.stopPropagation();
+              onDelete(entry);
+            }}
+            hitSlop={12}
+            style={styles.photoDeleteButton}
+          >
+            <Feather name="trash-2" size={14} color="#fff" />
+          </Pressable>
+        </View>
+        {entry.text ? (
+          <Text
+            style={[styles.gridCaption, { color: theme.colors.textPrimary }]}
+            numberOfLines={2}
+          >
+            {entry.text}
+          </Text>
+        ) : (
+          <Text
+            style={[styles.entryHint, { color: theme.colors.textMuted }]}
+            numberOfLines={1}
+          >
+            Tap to add a note
+          </Text>
         )}
-        <Text
-          style={[
-            styles.entryText,
-            { color: theme.colors.textPrimary }
-          ]}
-        >
-          {item.text}
-        </Text>
-        {item.photoUri && (
-          <Image
-            source={{ uri: item.photoUri }}
-            style={styles.entryImage}
-          />
-        )}
+      </Pressable>
+    );
+  };
+
+  const isEditing = Boolean(editingEntry);
+
+  const renderEntry = ({ item }: { item: JournalEntry[] }) => {
+    return (
+      <View style={styles.gridRow}>
+        {item.map((entry) => {
+          const week = weekMap.get(entry.weekId);
+          return (
+            <PhotoCard
+              key={entry.id}
+              entry={entry}
+              week={week}
+              width={cardWidth}
+              gridGap={gridGap}
+              theme={theme}
+              onOpenLightbox={openLightboxAtEntry}
+              onEdit={handleEditEntry}
+              onDelete={handleDeleteEntryRequest}
+            />
+          );
+        })}
+        {item.length < gridColumns
+          ? Array.from({ length: gridColumns - item.length }).map((_, fillerIndex) => (
+              <View
+                key={`spacer-${item[0]?.id ?? "row"}-${fillerIndex}`}
+                style={{ width: cardWidth, margin: gridGap / 2 }}
+              />
+            ))
+          : null}
       </View>
     );
   };
@@ -630,11 +940,14 @@ export const JournalScreen: React.FC = () => {
 
       {sections.length > 0 ? (
         <SectionList
-          sections={sections}
-          keyExtractor={(item) => item.id}
+          sections={gridSections}
+          keyExtractor={(item) => item.map((entry) => entry.id).join("-")}
           renderSectionHeader={renderSectionHeader}
           renderItem={renderEntry}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingHorizontal: containerPadding }
+          ]}
           showsVerticalScrollIndicator={false}
         />
       ) : (
@@ -665,6 +978,155 @@ export const JournalScreen: React.FC = () => {
       )}
 
       <Modal
+        visible={Boolean(entryPendingDelete)}
+        animationType="fade"
+        transparent
+        onRequestClose={handleCancelDeleteEntry}
+      >
+        <View style={styles.confirmOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleCancelDeleteEntry} />
+          <View
+            style={[
+              styles.confirmCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border
+              }
+            ]}
+          >
+            <View
+              style={[
+                styles.confirmIconShell,
+                { backgroundColor: theme.palette.softMist }
+              ]}
+            >
+              <Feather name="trash-2" size={18} color={theme.colors.error} />
+            </View>
+            <Text style={[styles.confirmTitle, { color: theme.colors.textPrimary }]}>Delete this entry?</Text>
+            <Text style={[styles.confirmBody, { color: theme.colors.textSecondary }]}>This action can&apos;t be undone.</Text>
+            <View style={styles.confirmActions}>
+              <Pressable
+                style={[
+                  styles.confirmButton,
+                  {
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface
+                  }
+                ]}
+                onPress={handleCancelDeleteEntry}
+                disabled={isDeletingEntry}
+              >
+                <Text style={[styles.confirmButtonText, { color: theme.colors.textPrimary }]}>Keep entry</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.confirmButton,
+                  styles.confirmDeleteButton,
+                  {
+                    backgroundColor: theme.colors.error,
+                    borderColor: theme.colors.error,
+                    opacity: isDeletingEntry ? 0.7 : 1
+                  }
+                ]}
+                onPress={handleConfirmDeleteEntry}
+                disabled={isDeletingEntry}
+              >
+                <Text style={[styles.confirmButtonText, { color: theme.colors.onError }]}>
+                  {isDeletingEntry ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={lightboxVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={closeLightbox}
+      >
+        <View style={styles.lightboxOverlay}>
+          <View style={styles.lightboxControls}>
+            <Pressable style={styles.lightboxCloseButton} hitSlop={16} onPress={closeLightbox}>
+              <Feather name="x" size={22} color="#fff" />
+            </Pressable>
+          </View>
+          <FlatList
+            ref={lightboxListRef}
+            data={photoEntries}
+            horizontal
+            pagingEnabled
+            style={styles.lightboxList}
+            initialScrollIndex={lightboxIndex}
+            keyExtractor={(item) => item.id}
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={handleLightboxScroll}
+            getItemLayout={getLightboxItemLayout}
+            renderItem={({ item }) => (
+              <View style={[styles.lightboxSlide, { width: window.width }]}>
+                <Image
+                  source={{ uri: item.photoUri }}
+                  style={styles.lightboxImage}
+                  resizeMode="contain"
+                />
+              </View>
+            )}
+          />
+          {activeLightboxEntry ? (
+            <View
+              style={[styles.lightboxMeta, { backgroundColor: theme.colors.card }]}
+            >
+              <Text
+                style={[styles.lightboxWeek, { color: theme.colors.textSecondary }]}
+              >
+                {activeLightboxWeek
+                  ? `Week ${activeLightboxWeek.number}`
+                  : "Week ?"}
+              </Text>
+              {activeLightboxDate ? (
+                <Text
+                  style={[styles.lightboxDate, { color: theme.colors.textMuted }]}
+                >
+                  {activeLightboxDate}
+                </Text>
+              ) : null}
+              {activeLightboxEntry.text ? (
+                <Text
+                  style={[styles.lightboxCaption, { color: theme.colors.textPrimary }]}
+                >
+                  {activeLightboxEntry.text}
+                </Text>
+              ) : (
+                <Text
+                  style={[styles.lightboxCaption, { color: theme.colors.textSecondary }]}
+                >
+                  Add a note to remember this moment.
+                </Text>
+              )}
+              <View style={styles.lightboxActions}>
+                <Button
+                  label="Edit entry"
+                  variant="outline"
+                  onPress={handleLightboxEdit}
+                  style={styles.lightboxActionButton}
+                />
+                <Button
+                  label="Delete"
+                  variant="outline"
+                  onPress={() => {
+                    closeLightbox();
+                    handleDeleteEntryRequest(activeLightboxEntry);
+                  }}
+                  style={styles.lightboxActionButton}
+                />
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      <Modal
         visible={modalVisible}
         animationType="slide"
         transparent
@@ -688,7 +1150,7 @@ export const JournalScreen: React.FC = () => {
                     { color: theme.colors.textPrimary }
                   ]}
                 >
-                  New Journal Entry
+                  {isEditing ? "Edit Journal Entry" : "New Journal Entry"}
                 </Text>
                 <Pressable onPress={closeModal} hitSlop={16}>
                   <Feather
@@ -880,6 +1342,7 @@ export const JournalScreen: React.FC = () => {
                   <Image
                     source={{ uri: photoAsset.photoUri }}
                     style={styles.previewImage}
+                    resizeMode="cover"
                   />
                 )}
               </ScrollView>
@@ -892,7 +1355,15 @@ export const JournalScreen: React.FC = () => {
                   style={styles.modalActionButton}
                 />
                 <Button
-                  label={isSavingEntry ? "Saving..." : "Save Entry"}
+                  label={
+                    isEditing
+                      ? isSavingEntry
+                        ? "Updating..."
+                        : "Save Changes"
+                      : isSavingEntry
+                      ? "Saving..."
+                      : "Save Entry"
+                  }
                   onPress={handleSaveEntry}
                   disabled={
                     !selectedWeekId || entryText.trim().length === 0 || isSavingEntry || isProcessingPhoto
@@ -900,6 +1371,15 @@ export const JournalScreen: React.FC = () => {
                   style={styles.modalActionButton}
                 />
               </View>
+              {isEditing && editingEntry ? (
+                <Pressable
+                  onPress={() => handleDeleteEntryRequest(editingEntry)}
+                  style={styles.deleteEntryButton}
+                >
+                  <Feather name="trash-2" size={16} color={theme.colors.error} style={styles.deleteEntryIcon} />
+                  <Text style={[styles.deleteEntryText, { color: theme.colors.error }]}>Delete entry</Text>
+                </Pressable>
+              ) : null}
             </View>
           </KeyboardAvoidingView>
         </View>
@@ -960,47 +1440,66 @@ const styles = StyleSheet.create({
   entryCard: {
     borderWidth: 1,
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 12
+    padding: 12
   },
-  entryHeader: {
+  gridRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8
+    justifyContent: "flex-start",
+    marginBottom: 4
   },
-  entryWeek: {
-    fontSize: 14,
-    fontWeight: "600"
-  },
-  entryDate: {
-    fontSize: 12
-  },
-  lessonTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
+  photoShell: {
     borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderRadius: 14,
+    overflow: "hidden",
+    position: "relative",
     marginBottom: 10
   },
-  lessonIcon: {
-    marginRight: 6
+  photoImage: {
+    width: "100%",
+    aspectRatio: 0.85
   },
-  lessonText: {
-    fontSize: 13,
+  photoPlaceholder: {
+    width: "100%",
+    aspectRatio: 0.85,
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  weekBadge: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3
+  },
+  weekBadgeText: {
+    fontSize: 11,
     fontWeight: "600"
   },
-  entryText: {
-    fontSize: 15,
-    lineHeight: 22
+  noteBadge: {
+    position: "absolute",
+    bottom: 8,
+    left: 8,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 4
   },
-  entryImage: {
-    height: 160,
-    borderRadius: 12,
-    marginTop: 12
+  photoDeleteButton: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    backgroundColor: "rgba(15,15,20,0.35)",
+    borderRadius: 999,
+    padding: 4
+  },
+  gridCaption: {
+    fontSize: 14,
+    lineHeight: 20
+  },
+  entryHint: {
+    fontSize: 12,
+    marginTop: 8
   },
   emptyState: {
     flex: 1,
@@ -1113,7 +1612,8 @@ const styles = StyleSheet.create({
     marginLeft: 8
   },
   previewImage: {
-    height: 180,
+    width: "100%",
+    aspectRatio: 1,
     borderRadius: 16,
     marginBottom: 16
   },
@@ -1123,6 +1623,135 @@ const styles = StyleSheet.create({
     alignItems: "center"
   },
   modalActionButton: {
+    flex: 1,
+    marginHorizontal: 4
+  },
+  deleteEntryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 16
+  },
+  deleteEntryText: {
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  deleteEntryIcon: {
+    marginRight: 8
+  },
+  confirmOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(10, 12, 15, 0.6)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24
+  },
+  confirmCard: {
+    width: "100%",
+    maxWidth: 420,
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+    alignItems: "center"
+  },
+  confirmIconShell: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12
+  },
+  confirmTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    textAlign: "center"
+  },
+  confirmBody: {
+    fontSize: 14,
+    textAlign: "center",
+    marginTop: 6,
+    marginBottom: 20,
+    lineHeight: 20
+  },
+  confirmActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%"
+  },
+  confirmButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 12,
+    marginHorizontal: 6,
+    alignItems: "center"
+  },
+  confirmDeleteButton: {
+    shadowColor: "#00000022",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 }
+  },
+  confirmButtonText: {
+    fontSize: 14,
+    fontWeight: "600"
+  },
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(8, 10, 14, 0.92)",
+    paddingTop: 40
+  },
+  lightboxControls: {
+    position: "absolute",
+    top: 32,
+    right: 24,
+    zIndex: 2
+  },
+  lightboxCloseButton: {
+    padding: 8
+  },
+  lightboxSlide: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  lightboxList: {
+    flex: 1
+  },
+  lightboxImage: {
+    width: "90%",
+    height: "80%"
+  },
+  lightboxMeta: {
+    marginTop: "auto",
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24
+  },
+  lightboxWeek: {
+    fontSize: 13,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.5
+  },
+  lightboxDate: {
+    fontSize: 13,
+    marginTop: 4
+  },
+  lightboxCaption: {
+    fontSize: 16,
+    lineHeight: 22,
+    marginTop: 12
+  },
+  lightboxActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 16
+  },
+  lightboxActionButton: {
     flex: 1,
     marginHorizontal: 4
   }

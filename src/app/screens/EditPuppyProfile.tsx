@@ -13,7 +13,10 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FontAwesome5 } from "@expo/vector-icons";
-import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
+import DateTimePicker, {
+  DateTimePickerAndroid,
+  DateTimePickerEvent
+} from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
 
 import { ScreenContainer } from "@components/ScreenContainer";
@@ -87,6 +90,7 @@ export const EditPuppyProfile: React.FC = () => {
   const [dobPickerVisible, setDobPickerVisible] = React.useState(false);
   const [isSaving, setIsSaving] = React.useState(false);
   const [pendingDob, setPendingDob] = React.useState<Date>(() => new Date(dobIso));
+  const [photoSheetVisible, setPhotoSheetVisible] = React.useState(false);
 
   React.useEffect(() => {
     if (puppy?.dob) {
@@ -116,6 +120,31 @@ export const EditPuppyProfile: React.FC = () => {
   const previewWeek = React.useMemo(() => getWeekNumberFromDob(dobIso), [dobIso]);
 
   const openDobPicker = React.useCallback(() => {
+    if (Platform.OS === "android") {
+      DateTimePickerAndroid.open({
+        value: currentDobDate,
+        mode: "date",
+        onChange: (_event, nextDate) => {
+          if (!nextDate) {
+            return;
+          }
+          const normalized = validateDob(nextDate);
+          if ("error" in normalized) {
+            setError(normalized.error);
+            return;
+          }
+          setDobIso(normalized.iso);
+          setError(undefined);
+        },
+        maximumDate: new Date(),
+        minimumDate: new Date(
+          new Date().getFullYear() - MAX_PUPPY_AGE_YEARS,
+          new Date().getMonth(),
+          new Date().getDate()
+        )
+      });
+      return;
+    }
     setPendingDob(currentDobDate);
     setDobPickerVisible(true);
   }, [currentDobDate]);
@@ -201,18 +230,17 @@ export const EditPuppyProfile: React.FC = () => {
   }, []);
 
   const handleChangePhoto = React.useCallback(() => {
-    Alert.alert("Update photo", "Pick how you want to add a new puppy portrait.", [
-      {
-        text: "Take photo",
-        onPress: takePhotoWithCamera
-      },
-      {
-        text: "Choose from library",
-        onPress: pickImageFromLibrary
-      },
-      { text: "Cancel", style: "cancel" }
-    ]);
-  }, [pickImageFromLibrary, takePhotoWithCamera]);
+    setPhotoSheetVisible(true);
+  }, []);
+
+  const closePhotoSheet = React.useCallback(() => {
+    setPhotoSheetVisible(false);
+  }, []);
+
+  const handleRemovePhoto = React.useCallback(() => {
+    setPhotoUri(undefined);
+    closePhotoSheet();
+  }, [closePhotoSheet]);
 
   const saveProfile = React.useCallback(() => {
     if (!puppy) {
@@ -242,6 +270,28 @@ export const EditPuppyProfile: React.FC = () => {
     navigation.goBack();
   }, [dobIso, name, navigation, photoUri, puppy, setPuppy, sex]);
 
+  const confirmDobUpdate = React.useCallback(() => {
+    const week = getWeekNumberFromDob(dobIso);
+    const confirmMessage =
+      week && week > 0
+        ? `We'll refresh everything to Week ${week} using the new birthday. Keep going?`
+        : "We'll refresh your training timeline using the new birthday. Keep going?";
+
+    if (Platform.OS === "web") {
+      const approved =
+        typeof window !== "undefined" ? window.confirm(confirmMessage) : true;
+      if (approved) {
+        saveProfile();
+      }
+      return;
+    }
+
+    Alert.alert("Recalculate training week?", confirmMessage, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Update week", onPress: saveProfile }
+    ]);
+  }, [dobIso, saveProfile]);
+
   const handleSave = React.useCallback(() => {
     setStatus(undefined);
     if (!puppy) {
@@ -250,22 +300,12 @@ export const EditPuppyProfile: React.FC = () => {
     }
 
     if (dobIso !== puppy.dob) {
-      const week = getWeekNumberFromDob(dobIso);
-      Alert.alert(
-        "Recalculate training week?",
-        week
-          ? `We'll refresh everything to Week ${week} using the new birthday. Keep going?`
-          : "We'll refresh your training timeline using the new birthday. Keep going?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Update week", onPress: saveProfile }
-        ]
-      );
+      confirmDobUpdate();
       return;
     }
 
     saveProfile();
-  }, [dobIso, puppy, saveProfile]);
+  }, [confirmDobUpdate, dobIso, puppy, saveProfile]);
 
   if (!puppy) {
     return (
@@ -432,6 +472,50 @@ export const EditPuppyProfile: React.FC = () => {
         fullWidth
       />
 
+      <Modal visible={photoSheetVisible} transparent animationType="fade" onRequestClose={closePhotoSheet}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismissArea} onPress={closePhotoSheet} />
+          <View
+            style={[
+              styles.photoSheet,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border
+              }
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: theme.colors.textPrimary }]}>
+              Update puppy photo
+            </Text>
+            <Button
+              label="Take a photo"
+              onPress={() => {
+                closePhotoSheet();
+                void takePhotoWithCamera();
+              }}
+              style={styles.modalButton}
+            />
+            <Button
+              label="Choose from library"
+              variant="secondary"
+              onPress={() => {
+                closePhotoSheet();
+                void pickImageFromLibrary();
+              }}
+              style={styles.modalButton}
+            />
+            {photoUri ? (
+              <Button
+                label="Remove current photo"
+                variant="outline"
+                onPress={handleRemovePhoto}
+                style={styles.modalButton}
+              />
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={dobPickerVisible} transparent animationType="fade" onRequestClose={closeDobPicker}>
         <View style={styles.modalBackdrop}>
           <Pressable style={styles.modalDismissArea} onPress={closeDobPicker} />
@@ -580,6 +664,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 24,
     padding: 20
+  },
+  photoSheet: {
+    borderWidth: 1,
+    borderRadius: 24,
+    padding: 20,
+    marginTop: "auto"
   },
   modalTitle: {
     fontSize: 18,

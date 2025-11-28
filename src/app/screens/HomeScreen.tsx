@@ -1,5 +1,5 @@
 import React from "react";
-import { Image, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { Image, Pressable, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, {
   Extrapolate,
@@ -15,6 +15,8 @@ import { useNavigation } from "@react-navigation/native";
 import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import { Feather } from "@expo/vector-icons";
 
+import { Button } from "@components/Button";
+import { CustomTaskList } from "@components/CustomTaskList";
 import { DailyPlanBoard } from "@components/home/DailyPlanBoard";
 import { LessonDetailModal } from "@components/LessonDetailModal";
 import { useTheme } from "@theme/index";
@@ -30,6 +32,7 @@ import {
 import { usePuppyStore } from "@state/puppyStore";
 import { useDailyPlanStore, generateDailyPlan } from "@state/dailyPlanStore";
 import { useWeeksStore } from "@state/weeksStore";
+import { useCustomTasksForWeek, useCustomTasksStore } from "@state/customTasksStore";
 import { useMidnightPlanReset } from "@hooks/useMidnightPlanReset";
 import { useLessonNotes } from "@hooks/useLessonNotes";
 import { usePracticeEntries, getPracticeDateKey, usePractice } from "@lib/practiceLog";
@@ -42,6 +45,9 @@ const JOURNAL_PROMPTS = [
   "What tiny win do you want to remember from today?",
   "How did you stay calm together when things got wiggly?"
 ];
+
+const MIN_TASK_WEEK = 8;
+const MAX_TASK_WEEK = 52;
 
 type HomeTabNavigation = BottomTabNavigationProp<RootTabParamList>;
 
@@ -96,6 +102,17 @@ export const HomeScreen: React.FC = () => {
     }
     return getDefaultWeek();
   }, [plan?.weekId, currentWeekNumber]);
+  const customWeekId = planWeekSummary?.id;
+  const customTasks = useCustomTasksForWeek(customWeekId);
+  const removeCustomTask = useCustomTasksStore((state) => state.removeTask);
+  const addCustomTask = useCustomTasksStore((state) => state.addTask);
+  const [taskComposerOpen, setTaskComposerOpen] = React.useState(false);
+  const [taskTitle, setTaskTitle] = React.useState("");
+  const [taskDetails, setTaskDetails] = React.useState("");
+  const [taskWeekInput, setTaskWeekInput] = React.useState<string>(() =>
+    planWeekSummary?.number ? String(planWeekSummary.number) : ""
+  );
+  const [taskError, setTaskError] = React.useState<string>();
 
   React.useEffect(() => {
     if (plan?.date) {
@@ -213,6 +230,59 @@ export const HomeScreen: React.FC = () => {
 
   const scrollContentPadding = theme.spacing(3);
 
+  React.useEffect(() => {
+    if (planWeekSummary?.number) {
+      setTaskWeekInput(String(planWeekSummary.number));
+    }
+  }, [planWeekSummary?.number]);
+
+  const resetTaskComposer = React.useCallback(() => {
+    setTaskTitle("");
+    setTaskDetails("");
+    setTaskError(undefined);
+    setTaskWeekInput(planWeekSummary?.number ? String(planWeekSummary.number) : "");
+  }, [planWeekSummary?.number]);
+
+  const openTaskComposer = React.useCallback(() => {
+    resetTaskComposer();
+    setTaskComposerOpen(true);
+  }, [resetTaskComposer]);
+
+  const handleSaveCustomTask = React.useCallback(() => {
+    const trimmedTitle = taskTitle.trim();
+    if (!trimmedTitle) {
+      setTaskError("Give the task a short title.");
+      return;
+    }
+    const parsedWeek = parseInt(taskWeekInput, 10);
+    if (!Number.isFinite(parsedWeek) || parsedWeek < MIN_TASK_WEEK || parsedWeek > MAX_TASK_WEEK) {
+      setTaskError(`Choose a week between ${MIN_TASK_WEEK} and ${MAX_TASK_WEEK}.`);
+      return;
+    }
+    const weekSummary = getWeekByNumber(parsedWeek);
+    if (!weekSummary) {
+      setTaskError("That week isn't available yet.");
+      return;
+    }
+    addCustomTask(weekSummary.id, trimmedTitle, taskDetails);
+    resetTaskComposer();
+    setTaskComposerOpen(false);
+  }, [addCustomTask, resetTaskComposer, taskDetails, taskTitle, taskWeekInput]);
+
+  const handleCancelCustomTask = React.useCallback(() => {
+    resetTaskComposer();
+    setTaskComposerOpen(false);
+  }, [resetTaskComposer]);
+
+  const handleRemoveCustomTask = React.useCallback(
+    (taskId: string) => {
+      if (customWeekId) {
+        removeCustomTask(customWeekId, taskId);
+      }
+    },
+    [customWeekId, removeCustomTask]
+  );
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.colors.background }]}> 
       <Animated.ScrollView
@@ -284,6 +354,144 @@ export const HomeScreen: React.FC = () => {
               tip={quickTip.text}
             />
           ) : null}
+
+          {planWeekSummary ? (
+            <View style={{ marginTop: scrollContentPadding }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between"
+                }}
+              >
+                <Text
+                  style={[
+                    theme.typography.textVariants.title,
+                    { color: theme.colors.textPrimary }
+                  ]}
+                >
+                  Custom tasks
+                </Text>
+                {!taskComposerOpen ? (
+                  <Button
+                    label="Create task"
+                    variant="outline"
+                    onPress={openTaskComposer}
+                    style={{ minWidth: 140 }}
+                  />
+                ) : null}
+              </View>
+
+              {taskComposerOpen ? (
+                <View
+                  style={[
+                    styles.taskComposer,
+                    {
+                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.surface,
+                      marginTop: theme.spacing(1.5)
+                    }
+                  ]}
+                >
+                  <Text style={[styles.taskComposerLabel, { color: theme.colors.textSecondary }]}>
+                    Week number (8-52)
+                  </Text>
+                  <TextInput
+                    value={taskWeekInput}
+                    onChangeText={(text) => {
+                      setTaskWeekInput(text.replace(/[^0-9]/g, ""));
+                      setTaskError(undefined);
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="8"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[
+                      styles.taskComposerInput,
+                      {
+                        borderColor: theme.colors.border,
+                        color: theme.colors.textPrimary,
+                        backgroundColor: theme.colors.surface
+                      }
+                    ]}
+                    maxLength={2}
+                  />
+                  <Text style={[styles.taskComposerLabel, { color: theme.colors.textSecondary }]}>
+                    Title
+                  </Text>
+                  <TextInput
+                    value={taskTitle}
+                    onChangeText={(text) => {
+                      setTaskTitle(text);
+                      setTaskError(undefined);
+                    }}
+                    placeholder="Brush coat after dinner"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[
+                      styles.taskComposerInput,
+                      {
+                        borderColor: theme.colors.border,
+                        color: theme.colors.textPrimary,
+                        backgroundColor: theme.colors.surface
+                      }
+                    ]}
+                  />
+                  <Text style={[styles.taskComposerLabel, { color: theme.colors.textSecondary }]}>
+                    Notes (optional)
+                  </Text>
+                  <TextInput
+                    value={taskDetails}
+                    onChangeText={setTaskDetails}
+                    placeholder="Add reminders or mini steps"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[
+                      styles.taskComposerTextarea,
+                      {
+                        borderColor: theme.colors.border,
+                        color: theme.colors.textPrimary,
+                        backgroundColor: theme.colors.surface
+                      }
+                    ]}
+                    multiline
+                    numberOfLines={3}
+                  />
+                  {taskError ? (
+                    <Text style={[styles.taskComposerError, { color: theme.colors.warning }]}>
+                      {taskError}
+                    </Text>
+                  ) : null}
+                  <View style={styles.taskComposerActions}>
+                    <Button
+                      label="Cancel"
+                      variant="outline"
+                      onPress={handleCancelCustomTask}
+                      style={styles.taskComposerActionButton}
+                    />
+                    <Button
+                      label="Save task"
+                      onPress={handleSaveCustomTask}
+                      style={styles.taskComposerActionButton}
+                    />
+                  </View>
+                </View>
+              ) : null}
+
+              {customTasks.length > 0 ? (
+                <View style={{ marginTop: theme.spacing(1.5) }}>
+                  <CustomTaskList tasks={customTasks} onRemove={handleRemoveCustomTask} />
+                </View>
+              ) : !taskComposerOpen ? (
+                <Text
+                  style={[
+                    theme.typography.textVariants.body,
+                    { color: theme.colors.textSecondary, marginTop: theme.spacing(1.5) }
+                  ]}
+                >
+                  Nothing added yet. Use this space to track habits or notes for Week{" "}
+                  {planWeekSummary.number}.
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </Animated.ScrollView>
 
@@ -292,6 +500,14 @@ export const HomeScreen: React.FC = () => {
         progress={fabProgress}
         onToggle={() => setFabOpen((prev) => !prev)}
         actions={[
+          {
+            label: "Create Task",
+            icon: "list",
+            onPress: () => {
+              closeFab();
+              openTaskComposer();
+            }
+          },
           {
             label: "Add Note",
             icon: "edit-3",
@@ -634,5 +850,45 @@ const styles = StyleSheet.create({
     height: 56,
     alignItems: "center",
     justifyContent: "center"
+  },
+  taskComposer: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    padding: 16
+  },
+  taskComposerLabel: {
+    fontSize: 13,
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    marginTop: 8
+  },
+  taskComposerInput: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6
+  },
+  taskComposerTextarea: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+    minHeight: 80,
+    textAlignVertical: "top"
+  },
+  taskComposerError: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: "600"
+  },
+  taskComposerActions: {
+    flexDirection: "row",
+    marginTop: 16
+  },
+  taskComposerActionButton: {
+    flex: 1,
+    marginHorizontal: 4
   }
 });

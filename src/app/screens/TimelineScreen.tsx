@@ -7,6 +7,7 @@ import {
   Text,
   TextStyle,
   View,
+  ViewStyle,
   useWindowDimensions
 } from "react-native";
 import Animated, {
@@ -20,9 +21,9 @@ import Animated, {
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
-import { ScreenContainer } from "@components/ScreenContainer";
 import { Button } from "@components/Button";
 import { Illustration } from "@components/Illustration";
+import { ScreenContainer } from "@components/ScreenContainer";
 import { useTheme } from "@theme/index";
 import type { AppTheme } from "@theme/theme";
 import { RootStackParamList } from "@app/navigation/types";
@@ -203,11 +204,17 @@ export const TimelineScreen: React.FC = () => {
   }, [rawCurrentWeek]);
 
   const cardGap = theme.spacing(1.5);
-  const cardHeight = 260;
   const horizontalCardWidth = Math.min(width * 0.72, 360);
   const verticalCardWidth = width - theme.spacing(5);
-  const itemLength = orientation === "horizontal" ? horizontalCardWidth : cardHeight;
-  const snapInterval = itemLength + cardGap;
+  const cardDimensions = React.useMemo(
+    () =>
+      orientation === "horizontal"
+        ? { width: horizontalCardWidth }
+        : { width: verticalCardWidth },
+    [horizontalCardWidth, orientation, verticalCardWidth]
+  );
+  const horizontalSnapInterval = horizontalCardWidth + cardGap;
+  const verticalEstimatedLength = 360;
 
   const handleNavigate = React.useCallback(
     (milestone: TimelineMilestone) => {
@@ -243,13 +250,13 @@ export const TimelineScreen: React.FC = () => {
     scrollToWeek(currentWeek);
   }, [currentWeek, scrollToWeek]);
 
-  const getItemLayout = React.useCallback(
+  const getHorizontalItemLayout = React.useCallback(
     (_: unknown, index: number) => ({
       index,
-      length: itemLength,
-      offset: index * (itemLength + cardGap)
+      length: horizontalCardWidth,
+      offset: index * (horizontalCardWidth + cardGap)
     }),
-    [cardGap, itemLength]
+    [cardGap, horizontalCardWidth]
   );
 
   const renderItem = React.useCallback<ListRenderItem<TimelineMilestone>>(
@@ -262,24 +269,14 @@ export const TimelineScreen: React.FC = () => {
           milestone={item}
           isCurrent={isCurrent}
           isAvailable={isAvailable}
-          dimensions={{
-            width: orientation === "horizontal" ? horizontalCardWidth : verticalCardWidth,
-            height: cardHeight
-          }}
+          dimensions={cardDimensions}
+          layout={orientation}
           themeValues={cardThemeValues}
           onPress={() => handleNavigate(item)}
         />
       );
     },
-    [
-      cardHeight,
-      currentWeek,
-      handleNavigate,
-      horizontalCardWidth,
-      orientation,
-      cardThemeValues,
-      verticalCardWidth
-    ]
+    [cardDimensions, currentWeek, handleNavigate, cardThemeValues, orientation]
   );
 
   const nextWeekPreview = React.useMemo(() => {
@@ -298,8 +295,84 @@ export const TimelineScreen: React.FC = () => {
     return { week: preview, goals };
   }, [currentWeek, data]);
 
+  const renderPreview = React.useCallback(() => {
+    if (!nextWeekPreview) {
+      return null;
+    }
+
+    return (
+      <View
+        style={[
+          styles.previewContainer,
+          {
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+            marginHorizontal: theme.spacing(2),
+            marginTop: theme.spacing(3),
+            marginBottom: theme.spacing(2)
+          }
+        ]}
+      >
+        <Text
+          style={[
+            theme.typography.textVariants.title,
+            styles.previewHeading,
+            { color: theme.colors.textPrimary }
+          ]}
+        >
+          Coming up next week
+        </Text>
+        <Text
+          style={[
+            theme.typography.textVariants.body,
+            styles.previewSubtitle,
+            { color: theme.colors.textSecondary }
+          ]}
+        >
+          Week {nextWeekPreview.week.weekNumber} · {nextWeekPreview.week.title}
+        </Text>
+
+        <View style={styles.previewChipRow}>
+          {nextWeekPreview.goals.map((goal) => (
+            <View
+              key={goal}
+              style={[
+                styles.previewChip,
+                {
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.primarySoft
+                }
+              ]}
+            >
+              <Text
+                style={[
+                  theme.typography.textVariants.caption,
+                  styles.previewChipTitle,
+                  { color: theme.colors.textMuted }
+                ]}
+              >
+                Focus peek
+              </Text>
+              <Text
+                style={[
+                  theme.typography.textVariants.body,
+                  styles.previewChipGoal,
+                  { color: theme.colors.textPrimary }
+                ]}
+              >
+                {goal}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  }, [nextWeekPreview, theme]);
+
+  const previewContent = orientation === "horizontal" ? renderPreview() : null;
+
   return (
-    <ScreenContainer style={styles.container}>
+    <ScreenContainer style={styles.container} scrollable={orientation === "horizontal"}>
       <View style={styles.header}>
         <Text
           style={[
@@ -409,14 +482,22 @@ export const TimelineScreen: React.FC = () => {
               <View style={{ height: cardGap }} />
             )
           }
-          snapToInterval={snapInterval}
-          snapToAlignment="start"
-          decelerationRate="fast"
-          getItemLayout={getItemLayout}
+          snapToInterval={orientation === "horizontal" ? horizontalSnapInterval : undefined}
+          snapToAlignment={orientation === "horizontal" ? "start" : undefined}
+          decelerationRate={orientation === "horizontal" ? "fast" : "normal"}
+          getItemLayout={orientation === "horizontal" ? getHorizontalItemLayout : undefined}
           onScrollToIndexFailed={(info) => {
             requestAnimationFrame(() => {
+              if (orientation === "horizontal") {
+                listRef.current?.scrollToOffset({
+                  offset: info.index * horizontalSnapInterval,
+                  animated: true
+                });
+                return;
+              }
+              const estimatedLength = info.averageItemLength ?? verticalEstimatedLength + cardGap;
               listRef.current?.scrollToOffset({
-                offset: info.index * snapInterval,
+                offset: info.index * estimatedLength,
                 animated: true
               });
             });
@@ -425,79 +506,17 @@ export const TimelineScreen: React.FC = () => {
             styles.listContent,
             {
               paddingVertical: theme.spacing(3),
-              paddingHorizontal: orientation === "horizontal" ? theme.spacing(1) : 0
+              paddingHorizontal:
+                orientation === "horizontal" ? theme.spacing(1.5) : theme.spacing(2)
             }
           ]}
           renderItem={renderItem}
           keyExtractor={(item) => `${item.weekNumber}`}
+          ListFooterComponent={orientation === "vertical" ? renderPreview : null}
         />
       </Animated.View>
 
-      {nextWeekPreview && (
-        <View
-          style={[
-            styles.previewContainer,
-            {
-              borderColor: theme.colors.border,
-              backgroundColor: theme.colors.surface,
-              marginHorizontal: theme.spacing(2),
-              marginBottom: theme.spacing(3)
-            }
-          ]}
-        >
-          <Text
-            style={[
-              theme.typography.textVariants.title,
-              { color: theme.colors.textPrimary }
-            ]}
-          >
-            Coming up next week
-          </Text>
-          <Text
-            style={[
-              theme.typography.textVariants.body,
-              styles.previewSubtitle,
-              { color: theme.colors.textSecondary }
-            ]}
-          >
-            Week {nextWeekPreview.week.weekNumber} · {nextWeekPreview.week.title}
-          </Text>
-
-          <View style={styles.previewChipRow}>
-            {nextWeekPreview.goals.map((goal) => (
-              <View
-                key={goal}
-                style={[
-                  styles.previewChip,
-                  {
-                    borderColor: theme.colors.border,
-                    backgroundColor: theme.colors.primarySoft
-                  }
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.textVariants.caption,
-                    styles.previewChipTitle,
-                    { color: theme.colors.textMuted }
-                  ]}
-                >
-                  Focus peek
-                </Text>
-                <Text
-                  style={[
-                    theme.typography.textVariants.body,
-                    styles.previewChipGoal,
-                    { color: theme.colors.textPrimary }
-                  ]}
-                >
-                  {goal}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
+      {previewContent}
     </ScreenContainer>
   );
 };
@@ -526,7 +545,8 @@ type TimelineMilestoneCardProps = {
   milestone: TimelineMilestone;
   isCurrent: boolean;
   isAvailable: boolean;
-  dimensions: { width: number; height: number };
+  dimensions: { width: number; height?: number };
+  layout: TimelineOrientation;
   onPress: () => void;
   themeValues: TimelineCardThemeValues;
 };
@@ -535,9 +555,16 @@ const AnimatedCardContainer = Animated.createAnimatedComponent(View);
 const AnimatedPressableCard = Animated.createAnimatedComponent(Pressable);
 
 const TimelineMilestoneCard: React.FC<TimelineMilestoneCardProps> = React.memo(
-  ({ milestone, isCurrent, isAvailable, dimensions, onPress, themeValues }) => {
+  ({ milestone, isCurrent, isAvailable, dimensions, onPress, themeValues, layout }) => {
     const scale = useSharedValue(isCurrent ? 1 : 0.97);
     const pressProgress = useSharedValue(0);
+    const containerDimensions = React.useMemo<ViewStyle>(() => {
+      const size: ViewStyle = { width: dimensions.width };
+      if (dimensions.height) {
+        size.height = dimensions.height;
+      }
+      return size;
+    }, [dimensions]);
 
     React.useEffect(() => {
       scale.value = withSpring(isCurrent ? 1 : 0.97, {
@@ -612,19 +639,16 @@ const TimelineMilestoneCard: React.FC<TimelineMilestoneCardProps> = React.memo(
       });
     }, [pressProgress]);
 
-    const artSize = React.useMemo(
-      () => Math.min(dimensions.width * 0.55, 140),
-      [dimensions.width]
-    );
+    const artSize = React.useMemo(() => {
+      const horizontalRatio = layout === "horizontal" ? 0.42 : 0.55;
+      return Math.min(dimensions.width * horizontalRatio, 120);
+    }, [dimensions.width, layout]);
 
     return (
       <AnimatedCardContainer
         style={[
           styles.cardContainer,
-          {
-            width: dimensions.width,
-            height: dimensions.height
-          },
+          containerDimensions,
           animatedStyle
         ]}
       >
@@ -764,11 +788,11 @@ const styles = StyleSheet.create({
     borderWidth: 1
   },
   listContent: {
-    paddingBottom: 24,
-    paddingHorizontal: 20
+    paddingBottom: 24
   },
   listWrapper: {
-    flexGrow: 1
+    flex: 1,
+    alignSelf: "stretch"
   },
   cardContainer: {
     flexShrink: 0
@@ -815,24 +839,25 @@ const styles = StyleSheet.create({
   },
   previewContainer: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 20,
-    padding: 20
+    borderRadius: 18,
+    padding: 16
+  },
+  previewHeading: {
+    marginBottom: 4
   },
   previewSubtitle: {
-    marginTop: 4
+    marginBottom: 12
   },
   previewChipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    marginTop: 16
+    gap: 8
   },
   previewChip: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginRight: 8,
-    marginBottom: 8
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12
   },
   previewChipTitle: {
     textTransform: "uppercase",

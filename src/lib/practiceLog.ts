@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import { MMKV } from "react-native-mmkv";
 
 import { getAllWeeks, getWeek, WeekSummary } from "@data/index";
@@ -25,6 +26,8 @@ const storage = new MMKV({ id: STORAGE_ID });
 const listeners = new Set<() => void>();
 const defaultState: PracticeLogState = { entries: [] };
 let flushHandle: ReturnType<typeof setTimeout> | null = null;
+let midnightHandle: ReturnType<typeof setTimeout> | null = null;
+let midnightWatcherInitialized = false;
 let cachedState: PracticeLogState = loadInitialState();
 const getState = () => cachedState;
 let lessonWeekMap: Map<string, string> | null = null;
@@ -113,6 +116,39 @@ const setState = (updater: (previous: PracticeLogState) => PracticeLogState) => 
   notify();
   scheduleFlush();
 };
+
+const getMsUntilNextMidnight = () => {
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(24, 0, 0, 0);
+  return Math.max(500, next.getTime() - now.getTime());
+};
+
+const scheduleMidnightTick = () => {
+  if (midnightHandle) {
+    clearTimeout(midnightHandle);
+  }
+  midnightHandle = setTimeout(() => {
+    midnightHandle = null;
+    notify();
+    scheduleMidnightTick();
+  }, getMsUntilNextMidnight());
+};
+
+const ensureMidnightWatcher = () => {
+  if (midnightWatcherInitialized) {
+    return;
+  }
+  midnightWatcherInitialized = true;
+  scheduleMidnightTick();
+  AppState.addEventListener("change", (nextState) => {
+    if (nextState === "active") {
+      notify();
+      scheduleMidnightTick();
+    }
+  });
+};
+ensureMidnightWatcher();
 
 const createEntryId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 

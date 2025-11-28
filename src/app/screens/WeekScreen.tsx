@@ -4,10 +4,13 @@ import { RouteProp, useNavigation, useRoute } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import { ScreenContainer } from "@components/ScreenContainer";
+import { Button } from "@components/Button";
 import { Card } from "@components/Card";
 import { LessonCard } from "@components/LessonCard";
 import { Illustration } from "@components/Illustration";
 import { LessonDetailModal, NoteSaveStatus } from "@components/LessonDetailModal";
+import { CustomTaskList } from "@components/CustomTaskList";
+import { AddCustomTaskModal } from "@components/AddCustomTaskModal";
 import { useLessonNotes } from "@hooks/useLessonNotes";
 import { useTheme } from "@theme/index";
 import { RootStackParamList } from "@app/navigation/types";
@@ -20,6 +23,7 @@ import {
 import { getWeekIllustrationKey } from "@data/illustrations";
 import { useTrainingStore } from "@state/trainingStore";
 import { usePractice } from "@lib/practiceLog";
+import { useCustomTasksForWeek, useCustomTasksStore } from "@state/customTasksStore";
 
 type WeekScreenRoute = RouteProp<RootStackParamList, "Week">;
 type WeekScreenNavigation = NativeStackNavigationProp<RootStackParamList>;
@@ -55,8 +59,11 @@ export const WeekScreen: React.FC = () => {
   }, [route.params?.lessonId, weekContent]);
 
   const setActiveWeek = useTrainingStore((state) => state.setActiveWeek);
+  const customTasks = useCustomTasksForWeek(resolvedWeekId);
+  const removeCustomTask = useCustomTasksStore((state) => state.removeTask);
 
   const [selectedLessonId, setSelectedLessonId] = React.useState<string | null>(null);
+  const [taskModalVisible, setTaskModalVisible] = React.useState(false);
 
   const { noteDraft, noteStatus, handleNoteChange, handleRetrySave } = useLessonNotes({
     lessonId: selectedLessonId
@@ -219,6 +226,43 @@ export const WeekScreen: React.FC = () => {
             />
           ))}
         </View>
+
+        <View style={{ marginTop: theme.spacing(2) }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between"
+            }}
+          >
+            <Text
+              style={[
+                theme.typography.textVariants.title,
+                { color: theme.colors.textPrimary }
+              ]}
+            >
+              Custom tasks
+            </Text>
+            <Button label="Add task" variant="outline" onPress={() => setTaskModalVisible(true)} />
+          </View>
+          {customTasks.length > 0 ? (
+            <View style={{ marginTop: theme.spacing(1.5) }}>
+              <CustomTaskList
+                tasks={customTasks}
+                onRemove={(taskId) => removeCustomTask(resolvedWeekId, taskId)}
+              />
+            </View>
+          ) : (
+            <Text
+              style={[
+                theme.typography.textVariants.body,
+                { color: theme.colors.textSecondary, marginTop: theme.spacing(1) }
+              ]}
+            >
+              Save extra habits, enrichment ideas, or household reminders for this week.
+            </Text>
+          )}
+        </View>
       </ScreenContainer>
 
       <LessonDetailModal
@@ -236,6 +280,11 @@ export const WeekScreen: React.FC = () => {
         onChangeNotes={handleNoteChange}
         onRetrySave={handleRetrySave}
         onOpenSupportTopic={handleOpenSupportTopic}
+      />
+      <AddCustomTaskModal
+        visible={taskModalVisible}
+        initialWeekId={resolvedWeekId}
+        onDismiss={() => setTaskModalVisible(false)}
       />
     </>
   );

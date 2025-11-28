@@ -36,22 +36,6 @@ export const useLessonNotes = ({ lessonId }: UseLessonNotesArgs) => {
     }
   }, []);
 
-  React.useEffect(() => {
-    if (!lessonId) {
-      setNoteDraft("");
-      setNoteStatus("idle");
-      pendingSaveRef.current = null;
-      clearTimers();
-      return;
-    }
-
-    const existing = lessonNotes[lessonId] ?? "";
-    setNoteDraft(existing);
-    setNoteStatus("idle");
-    pendingSaveRef.current = null;
-    clearTimers();
-  }, [lessonId, lessonNotes, clearTimers]);
-
   const flushPendingSave = React.useCallback(() => {
     const payload = pendingSaveRef.current;
     if (!payload) {
@@ -96,6 +80,23 @@ export const useLessonNotes = ({ lessonId }: UseLessonNotesArgs) => {
     [flushPendingSave, lessonId]
   );
 
+  React.useEffect(() => {
+    flushPendingSave();
+    if (!lessonId) {
+      setNoteDraft("");
+      setNoteStatus("idle");
+      pendingSaveRef.current = null;
+      clearTimers();
+      return;
+    }
+
+    const existing = lessonNotes[lessonId] ?? "";
+    setNoteDraft(existing);
+    setNoteStatus("idle");
+    pendingSaveRef.current = null;
+    clearTimers();
+  }, [lessonId, lessonNotes, clearTimers, flushPendingSave]);
+
   const handleNoteChange = React.useCallback(
     (text: string) => {
       setNoteDraft(text);
@@ -118,7 +119,13 @@ export const useLessonNotes = ({ lessonId }: UseLessonNotesArgs) => {
     flushPendingSave();
   }, [flushPendingSave, lessonId, noteDraft]);
 
-  React.useEffect(() => () => clearTimers(), [clearTimers]);
+  React.useEffect(
+    () => () => {
+      flushPendingSave();
+      clearTimers();
+    },
+    [clearTimers, flushPendingSave]
+  );
 
   return {
     noteDraft,
