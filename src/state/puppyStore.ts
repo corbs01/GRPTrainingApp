@@ -11,17 +11,20 @@ export type PuppyProfile = {
   dob: string;
   sex: PuppySex;
   photoUri?: string;
+  updatedAt?: string;
 };
 
 type PuppyState = {
   puppy: PuppyProfile | null;
   hydrated: boolean;
+  lastSyncedAt: string | null;
   setHydrated: (hydrated: boolean) => void;
   setPuppy: (profile: PuppyProfile) => void;
   updatePhoto: (photoUri: string | undefined) => void;
   updateDob: (dobIso: string) => void;
   clearPuppy: () => void;
   getCurrentWeekNumber: () => number | null;
+  setLastSyncedAt: (timestamp: string | null) => void;
 };
 
 export const usePuppyStore = create<PuppyState>()(
@@ -29,12 +32,14 @@ export const usePuppyStore = create<PuppyState>()(
     (set, get) => ({
       puppy: null,
       hydrated: false,
+      lastSyncedAt: null,
       setHydrated: (hydrated) => set({ hydrated }),
       setPuppy: (profile) =>
         set({
           puppy: {
             ...profile,
-            name: profile.name.trim()
+            name: profile.name.trim(),
+            updatedAt: profile.updatedAt ?? new Date().toISOString()
           }
         }),
       updatePhoto: (photoUri) =>
@@ -43,7 +48,8 @@ export const usePuppyStore = create<PuppyState>()(
             ? {
                 puppy: {
                   ...state.puppy,
-                  photoUri
+                  photoUri,
+                  updatedAt: new Date().toISOString()
                 }
               }
             : state
@@ -54,25 +60,29 @@ export const usePuppyStore = create<PuppyState>()(
             ? {
                 puppy: {
                   ...state.puppy,
-                  dob: dobIso
+                  dob: dobIso,
+                  updatedAt: new Date().toISOString()
                 }
               }
             : state
         ),
       clearPuppy: () =>
         set({
-          puppy: null
+          puppy: null,
+          lastSyncedAt: null
         }),
       getCurrentWeekNumber: () => {
         const dob = get().puppy?.dob;
         return dob ? getWeekNumberFromDob(dob) : null;
-      }
+      },
+      setLastSyncedAt: (timestamp) => set({ lastSyncedAt: timestamp })
     }),
     {
       name: "grp-puppy-store",
       storage: createJSONStorage(() => mmkvStorage),
       partialize: (state) => ({
-        puppy: state.puppy
+        puppy: state.puppy,
+        lastSyncedAt: state.lastSyncedAt
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);

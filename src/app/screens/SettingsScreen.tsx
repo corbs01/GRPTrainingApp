@@ -9,7 +9,9 @@ import {
   Pressable,
   Share,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   View
 } from "react-native";
 import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
@@ -37,6 +39,8 @@ import { usePuppyStore } from "@state/puppyStore";
 import { useJournalStore } from "@state/journalStore";
 import { useTrainingStore } from "@state/trainingStore";
 import { useDailyPlanStore } from "@state/dailyPlanStore";
+import { useAuthStore } from "@state/authStore";
+import { useSyncStore } from "@state/syncStore";
 import { getWeekNumberFromDob } from "@lib/weekProgress";
 import { RootStackParamList, RootTabParamList } from "@app/navigation/types";
 import appConfig from "../../../app.json";
@@ -95,6 +99,15 @@ export const SettingsScreen: React.FC = () => {
   const lessonEngagement = useDailyPlanStore((state) => state.lessonEngagement);
   const lastShownByWeek = useDailyPlanStore((state) => state.lastShownByWeek);
   const resetDailyPlan = useDailyPlanStore((state) => state.reset);
+  const authUser = useAuthStore((state) => state.user);
+  const authStatus = useAuthStore((state) => state.status);
+  const authError = useAuthStore((state) => state.error);
+  const signInWithEmail = useAuthStore((state) => state.signInWithEmail);
+  const signInWithOAuth = useAuthStore((state) => state.signInWithOAuth);
+  const signOut = useAuthStore((state) => state.signOut);
+  const syncEnabled = useSyncStore((state) => state.syncEnabled);
+  const setSyncEnabled = useSyncStore((state) => state.setSyncEnabled);
+  const lastSyncedAt = usePuppyStore((state) => state.lastSyncedAt);
   const themeAnimation = React.useRef(new RNAnimated.Value(mode === "dark" ? 1 : 0)).current;
   const [isExporting, setIsExporting] = React.useState(false);
   const [isClearing, setIsClearing] = React.useState(false);
@@ -112,6 +125,8 @@ export const SettingsScreen: React.FC = () => {
     privacy: true,
     feedback: true
   });
+  const [emailInput, setEmailInput] = React.useState("");
+  const [passkeyInput, setPasskeyInput] = React.useState("");
   const themeGlow = useSharedValue(0);
 
   React.useEffect(() => {
@@ -155,6 +170,16 @@ export const SettingsScreen: React.FC = () => {
     }
     return getWeekNumberFromDob(puppy.dob);
   }, [puppy?.dob]);
+
+  const formattedLastSync = React.useMemo(() => {
+    if (!lastSyncedAt) {
+      return null;
+    }
+    const date = new Date(lastSyncedAt);
+    return `${date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} on ${date.toLocaleDateString()}`;
+  }, [lastSyncedAt]);
+
+  const isAuthBusy = authStatus === "loading";
 
   const cardPalette = React.useMemo(
     () => ({
@@ -205,6 +230,34 @@ export const SettingsScreen: React.FC = () => {
     },
     [toastOpacity]
   );
+
+  const handleToggleSync = React.useCallback(
+    (enabled: boolean) => {
+      setSyncEnabled(enabled);
+      showToast(enabled ? "Cloud sync enabled" : "Cloud sync paused");
+    },
+    [setSyncEnabled, showToast]
+  );
+
+  const handlePasskeySignIn = React.useCallback(() => {
+    if (!emailInput.trim() || !passkeyInput.trim()) {
+      showToast("Add email and passkey to link cloud sync");
+      return;
+    }
+    void signInWithEmail(emailInput, passkeyInput).then(() => {
+      setEmailInput("");
+      setPasskeyInput("");
+    });
+  }, [emailInput, passkeyInput, showToast, signInWithEmail]);
+
+  const handleOAuthSignIn = React.useCallback(() => {
+    void signInWithOAuth("google");
+  }, [signInWithOAuth]);
+
+  const handleSignOut = React.useCallback(() => {
+    signOut();
+    showToast("Signed out of cloud sync");
+  }, [showToast, signOut]);
 
   const formattedLastExport = React.useMemo(() => {
     if (!lastExportAt) {
@@ -545,6 +598,122 @@ export const SettingsScreen: React.FC = () => {
           onAction={handleClearData}
           disabled={isClearing}
         />
+        <View
+          style={[
+            styles.syncToggleRow,
+            {
+              borderColor: theme.colors.overlay
+            }
+          ]}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.syncToggleTitle, { color: theme.colors.textPrimary }]}>Cloud sync</Text>
+            <Text style={[styles.syncToggleCopy, { color: theme.colors.textSecondary }]}>
+              Keep your puppy profile, week math, and training streaks mirrored to our Supabase
+              project whenever you sign in.
+            </Text>
+            <Text style={[styles.syncMeta, { color: theme.colors.textMuted }]}>
+              {syncEnabled
+                ? formattedLastSync
+                  ? `Last synced ${formattedLastSync}`
+                  : "Waiting for first sync"
+                : "Sync paused on this device"}
+            </Text>
+          </View>
+          <Switch
+            value={syncEnabled}
+            onValueChange={handleToggleSync}
+            trackColor={{ true: theme.colors.primary, false: theme.colors.overlay }}
+            thumbColor={syncEnabled ? theme.colors.onPrimary : theme.colors.surface}
+          />
+        </View>
+        <View
+          style={[
+            styles.authPanel,
+            {
+              borderColor: theme.colors.overlay,
+              backgroundColor: theme.colors.surface
+            }
+          ]}
+        >
+          <Text style={[styles.authTitle, { color: theme.colors.textPrimary }]}>Sign in to sync</Text>
+          <Text style={[styles.authHint, { color: theme.colors.textSecondary }]}>
+            {authUser
+              ? `We’ll keep ${authUser.email} updated in the background.`
+              : "Use a passkey or OAuth login to enable encrypted sync."}
+          </Text>
+          {!authUser ? (
+            <>
+              <View style={styles.authFieldGroup}>
+                <Text style={[styles.authLabel, { color: theme.colors.textSecondary }]}>Email</Text>
+                <TextInput
+                  style={[
+                    styles.authInput,
+                    {
+                      borderColor: theme.colors.overlay,
+                      color: theme.colors.textPrimary
+                    }
+                  ]}
+                  placeholder="pup-parent@example.com"
+                  placeholderTextColor={theme.colors.textMuted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={emailInput}
+                  onChangeText={setEmailInput}
+                />
+              </View>
+              <View style={styles.authFieldGroup}>
+                <Text style={[styles.authLabel, { color: theme.colors.textSecondary }]}>Passkey</Text>
+                <TextInput
+                  style={[
+                    styles.authInput,
+                    {
+                      borderColor: theme.colors.overlay,
+                      color: theme.colors.textPrimary
+                    }
+                  ]}
+                  placeholder="••••••••"
+                  placeholderTextColor={theme.colors.textMuted}
+                  secureTextEntry
+                  value={passkeyInput}
+                  onChangeText={setPasskeyInput}
+                />
+              </View>
+              <Button
+                label={isAuthBusy ? "Linking…" : "Link my passkey"}
+                onPress={handlePasskeySignIn}
+                disabled={isAuthBusy}
+                fullWidth
+                style={{ marginTop: 8 }}
+              />
+              <Button
+                label={isAuthBusy ? "Contacting Google…" : "Sign in with Google"}
+                variant="secondary"
+                onPress={handleOAuthSignIn}
+                disabled={isAuthBusy}
+                fullWidth
+                style={{ marginTop: 8 }}
+              />
+            </>
+          ) : (
+            <Button
+              label={isAuthBusy ? "Signing out…" : "Sign out"}
+              variant="outline"
+              onPress={handleSignOut}
+              disabled={isAuthBusy}
+              fullWidth
+              style={{ marginTop: 12 }}
+            />
+          )}
+          {authError ? (
+            <Text style={[styles.authError, { color: theme.colors.warning }]}>{authError}</Text>
+          ) : null}
+        </View>
+        <Text style={[styles.privacyCopy, { color: theme.colors.textMuted }]}>
+          We only sync the puppy profile, DOB, and training-week math. Photos and journal entries
+          stay local unless you export them. Supabase uses row-level security so only your account
+          can read your data.
+        </Text>
         <Button
           label="Privacy details"
           variant="outline"
@@ -1066,6 +1235,70 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 16,
     fontSize: 13
+  },
+  syncToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 20,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderRadius: 20,
+    marginTop: 24,
+    gap: 16
+  },
+  syncToggleTitle: {
+    fontSize: 16,
+    fontWeight: "700"
+  },
+  syncToggleCopy: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6
+  },
+  syncMeta: {
+    fontSize: 12,
+    marginTop: 6
+  },
+  authPanel: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    marginTop: 20
+  },
+  authTitle: {
+    fontSize: 16,
+    fontWeight: "700"
+  },
+  authHint: {
+    fontSize: 14,
+    marginTop: 4
+  },
+  authFieldGroup: {
+    marginTop: 12
+  },
+  authLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginBottom: 4
+  },
+  authInput: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    fontSize: 15
+  },
+  authError: {
+    marginTop: 12,
+    fontSize: 13,
+    fontWeight: "600"
+  },
+  privacyCopy: {
+    marginTop: 16,
+    fontSize: 13,
+    lineHeight: 18
   },
   modalBackdrop: {
     flex: 1,

@@ -264,7 +264,8 @@ export const EditPuppyProfile: React.FC = () => {
       photoUri
     };
 
-    setPuppy(nextProfile);
+    const { updatedAt: _previousTimestamp, ...profileWithoutTimestamp } = nextProfile;
+    setPuppy(profileWithoutTimestamp);
     setStatus("Profile updated! We refreshed your training pace.");
     setIsSaving(false);
     navigation.goBack();

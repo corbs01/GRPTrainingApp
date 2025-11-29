@@ -17,6 +17,7 @@ import {
   getWeekById as loaderGetWeekById,
   getWeeks as loaderGetWeeks,
   initializeContent,
+  refreshContent,
   searchSupportLibrary as loaderSearchSupportLibrary
 } from "@lib/contentLoader";
 
@@ -34,7 +35,7 @@ export type WeekLessonContent = {
   lessons: LessonDetail[];
 };
 
-export { initializeContent, getContentStatus };
+export { initializeContent, refreshContent, getContentStatus };
 export { getLessonCategories, hasLessonCategory } from "@data/lessonCategories";
 export type { LessonCategory } from "@data/lessonCategories";
 

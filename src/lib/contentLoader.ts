@@ -14,6 +14,16 @@ import week19Lessons from "@data/lessons/week19.json";
 import week20Lessons from "@data/lessons/week20.json";
 import week21Lessons from "@data/lessons/week21.json";
 import supportSource from "@data/support.json";
+import {
+  loadContentFromCache,
+  saveContentToCache,
+  fetchRemoteContent,
+  getCachedVersion,
+  getCachedMetadata,
+  compareVersions,
+  type CachedContent,
+  type ContentMetadata
+} from "./contentService";
 
 export type LessonPlan = {
   id: string;
@@ -76,6 +86,10 @@ export type ContentStatus = {
   initialized: boolean;
   valid: boolean;
   errors: string[];
+  version?: string;
+  source?: "remote" | "bundled" | "cache";
+  updateAvailable?: boolean;
+  lastFetched?: number;
 };
 
 type ContentStore = {
@@ -107,8 +121,12 @@ type Validator<T> = (value: unknown, errors: string[], context: string) => T | n
 const defaultStatus: ContentStatus = {
   initialized: false,
   valid: false,
-  errors: []
+  errors: [],
+  source: "bundled"
 };
+
+// Bundled version - should match package.json or be set via build
+const BUNDLED_VERSION = "1.0.0";
 
 const createEmptyStore = (): ContentStore => ({
   weeks: [],
@@ -456,7 +474,51 @@ const validateSupportCategory: Validator<SupportCategory> = (value, errors, cont
   };
 };
 
-const buildStore = (): { store: ContentStore; errors: string[] } => {
+/**
+ * Builds store from cached content (from service)
+ */
+const buildStoreFromCached = (
+  cached: CachedContent
+): { store: ContentStore; errors: string[] } => {
+  const errors: string[] = [];
+  const nextStore = createEmptyStore();
+
+  // Use cached weeks
+  nextStore.weeks = [...cached.weeks];
+
+  // Use cached lessons
+  Object.entries(cached.lessons).forEach(([weekId, bundle]) => {
+    nextStore.lessonsByWeekId.set(weekId, bundle);
+    const week = cached.weeks.find((w) => w.id === weekId);
+    if (week) {
+      const bundleLessonIds = new Set(bundle.lessons.map((lesson) => lesson.id));
+      const missing = week.lessonIds.filter((id) => !bundleLessonIds.has(id));
+      if (missing.length > 0) {
+        errors.push(`Week ${week.number} references missing lessons: ${missing.join(", ")}.`);
+      }
+    }
+  });
+
+  // Use cached support
+  cached.support.forEach((category) => {
+    nextStore.supportCategories.push(category);
+    nextStore.supportBySlug.set(category.id, category);
+    category.items.forEach((item) => {
+      nextStore.supportItemsById.set(item.id, {
+        categoryId: category.id,
+        categoryTitle: category.title,
+        item
+      });
+    });
+  });
+
+  return { store: nextStore, errors };
+};
+
+/**
+ * Builds store from bundled JSON files (fallback)
+ */
+const buildStoreFromBundled = (): { store: ContentStore; errors: string[] } => {
   const errors: string[] = [];
   const nextStore = createEmptyStore();
 
@@ -527,18 +589,103 @@ const buildStore = (): { store: ContentStore; errors: string[] } => {
   return { store: nextStore, errors };
 };
 
-export const initializeContent = (): ContentStatus => {
+/**
+ * Initializes content by trying service/cache first, then falling back to bundled JSON.
+ * Also reconciles versions and attempts to fetch updates if available.
+ */
+export const initializeContent = async (): Promise<ContentStatus> => {
   if (bootstrapped) {
     return getContentStatus();
   }
 
-  const { store: nextStore, errors } = buildStore();
-  store = nextStore;
+  let contentSource: "remote" | "bundled" | "cache" = "bundled";
+  let contentVersion = BUNDLED_VERSION;
+  let lastFetched: number | undefined;
+  let updateAvailable = false;
+  const errors: string[] = [];
+
+  // Step 1: Try to load from cache first (fastest, works offline)
+  let cachedContent = loadContentFromCache();
+  let useCached = false;
+  
+  if (cachedContent) {
+    const { store: nextStore, errors: storeErrors } = buildStoreFromCached(cachedContent);
+    // Use cached content if it's valid (no errors) or if we have no other option
+    if (storeErrors.length === 0) {
+      store = nextStore;
+      contentSource = "cache";
+      contentVersion = cachedContent.metadata.version;
+      lastFetched = cachedContent.metadata.lastFetched;
+      useCached = true;
+    } else {
+      // Cached content has errors, but we'll keep it as fallback
+      errors.push(...storeErrors);
+    }
+  }
+
+  // Step 2: If cache wasn't valid, try to fetch from remote (if online)
+  if (!useCached) {
+    try {
+      const remoteResult = await fetchRemoteContent();
+      if (remoteResult.valid && remoteResult.data) {
+        // Save to cache for next time
+        saveContentToCache(remoteResult.data);
+        cachedContent = remoteResult.data;
+        contentSource = "remote";
+        contentVersion = remoteResult.data.metadata.version;
+        lastFetched = remoteResult.data.metadata.lastFetched;
+        const { store: nextStore, errors: storeErrors } = buildStoreFromCached(remoteResult.data);
+        store = nextStore;
+        errors.length = 0; // Clear previous errors
+        errors.push(...storeErrors);
+        useCached = true;
+      } else {
+        // Remote fetch failed or invalid, add errors
+        errors.push(...remoteResult.errors);
+      }
+    } catch (error) {
+      // Network error or fetch failed - will fall back to bundled
+      const message = error instanceof Error ? error.message : "Unknown error";
+      errors.push(`Failed to fetch remote content: ${message}`);
+    }
+  }
+
+  // Step 3: If we still don't have valid content, use bundled JSON (offline fallback)
+  if (!useCached) {
+    const { store: nextStore, errors: storeErrors } = buildStoreFromBundled();
+    store = nextStore;
+    errors.length = 0; // Clear previous errors if using bundled
+    errors.push(...storeErrors);
+    contentSource = "bundled";
+    contentVersion = BUNDLED_VERSION;
+  }
+
+  // Step 4: Check for updates (async, non-blocking)
+  // Compare cached version with remote version if available
+  if (contentSource === "cache" || contentSource === "bundled") {
+    try {
+      const remoteResult = await fetchRemoteContent();
+      if (remoteResult.valid && remoteResult.data) {
+        const remoteVersion = remoteResult.data.metadata.version;
+        if (compareVersions(remoteVersion, contentVersion) > 0) {
+          updateAvailable = true;
+        }
+      }
+    } catch {
+      // Silently fail - we already have content loaded
+    }
+  }
+
   status = {
     initialized: true,
     valid: errors.length === 0,
-    errors
+    errors,
+    version: contentVersion,
+    source: contentSource,
+    updateAvailable,
+    lastFetched
   };
+
   bootstrapped = true;
   notifyStatus();
   return getContentStatus();
@@ -547,7 +694,11 @@ export const initializeContent = (): ContentStatus => {
 export const getContentStatus = (): ContentStatus => ({
   initialized: status.initialized,
   valid: status.valid,
-  errors: [...status.errors]
+  errors: [...status.errors],
+  version: status.version,
+  source: status.source,
+  updateAvailable: status.updateAvailable,
+  lastFetched: status.lastFetched
 });
 
 export const subscribeToContentStatus = (listener: (next: ContentStatus) => void): (() => void) => {
@@ -685,4 +836,59 @@ export const getSupportItemById = (itemId: string): SupportItemLookup | undefine
       relatedLessons: record.item.relatedLessons.map((lesson) => ({ ...lesson }))
     }
   };
+};
+
+/**
+ * Manually refreshes content from remote, updates cache, and reconciles versions.
+ * Useful for prompting users to refresh when updateAvailable is true.
+ */
+export const refreshContent = async (): Promise<ContentStatus> => {
+  const errors: string[] = [];
+
+  // Try to fetch from remote
+  try {
+    const remoteResult = await fetchRemoteContent();
+    if (remoteResult.valid && remoteResult.data) {
+      // Save to cache
+      saveContentToCache(remoteResult.data);
+      
+      // Rebuild store from new content
+      const { store: nextStore, storeErrors } = buildStoreFromCached(remoteResult.data);
+      store = nextStore;
+      errors.push(...storeErrors);
+
+      status = {
+        initialized: true,
+        valid: errors.length === 0,
+        errors,
+        version: remoteResult.data.metadata.version,
+        source: "remote",
+        updateAvailable: false,
+        lastFetched: remoteResult.data.metadata.lastFetched
+      };
+
+      notifyStatus();
+      return getContentStatus();
+    } else {
+      // Remote fetch failed or invalid
+      errors.push(...remoteResult.errors);
+      status = {
+        ...status,
+        errors: [...status.errors, ...errors],
+        valid: status.valid && errors.length === 0
+      };
+      notifyStatus();
+      return getContentStatus();
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    errors.push(`Failed to refresh content: ${message}`);
+    status = {
+      ...status,
+      errors: [...status.errors, ...errors],
+      valid: false
+    };
+    notifyStatus();
+    return getContentStatus();
+  }
 };

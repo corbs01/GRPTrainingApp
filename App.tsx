@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { View, ActivityIndicator, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -19,8 +19,12 @@ import { ThemeProvider, lightTheme } from "@theme/index";
 import { AppNavigator } from "@app/navigation";
 import { ContentValidationBanner } from "@components/ContentValidationBanner";
 import { initializeContent } from "@lib/contentLoader";
+import { usePuppySync } from "@hooks/usePuppySync";
 
-initializeContent();
+const SyncEffects: React.FC = () => {
+  usePuppySync();
+  return null;
+};
 
 const App: React.FC = () => {
   const [fontsLoaded] = useFonts({
@@ -32,6 +36,13 @@ const App: React.FC = () => {
     Inter_500Medium,
     Inter_600SemiBold
   });
+
+  useEffect(() => {
+    // Initialize content asynchronously
+    initializeContent().catch((error) => {
+      console.error("Failed to initialize content:", error);
+    });
+  }, []);
 
   if (!fontsLoaded) {
     return (
@@ -47,6 +58,7 @@ const App: React.FC = () => {
         <SafeAreaProvider>
           <View style={styles.container}>
             <ContentValidationBanner />
+            <SyncEffects />
             <AppNavigator />
           </View>
         </SafeAreaProvider>
